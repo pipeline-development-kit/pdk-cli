@@ -78,9 +78,9 @@ fn is_label(label: &str) -> bool {
         && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-/// A JSON Pointer; the empty pointer (the whole node) is allowed.
+/// A non-empty JSON Pointer with valid `~0` / `~1` escapes.
 fn is_json_pointer(p: &str) -> bool {
-    (p.is_empty() || p.starts_with('/')) && {
+    p.starts_with('/') && {
         let mut chars = p.chars().peekable();
         let mut ok = true;
         while let Some(c) = chars.next() {
@@ -90,6 +90,12 @@ fn is_json_pointer(p: &str) -> bool {
         }
         ok
     }
+}
+
+fn is_value(v: &Value) -> bool {
+    v.get("kind")
+        .and_then(Value::as_str)
+        .is_some_and(|k| VALUE_KINDS.contains(&k))
 }
 
 fn pipelines(doc: &Value) -> impl Iterator<Item = (&Value, &Value)> {
@@ -305,7 +311,7 @@ fn check_references(doc: &Value) -> Result<(), TestCaseError> {
                     prop_assert!(secrets.contains(n.as_str().unwrap()), "trigger secret {n}");
                 }
             }
-            let outside_jobs: Vec<_> = [&p["triggers"], &p["meta"]]
+            let outside_jobs: Vec<_> = [&p["triggers"], &p["concurrency"], &p["meta"]]
                 .into_iter()
                 .flat_map(values)
                 .collect();
@@ -355,7 +361,7 @@ fn check_job_references(p: &Value) -> Result<(), TestCaseError> {
         }
         // Job-level fields: only upstream job outputs. Step k: also steps before k.
         let mut scopes: Vec<(Vec<&Value>, BTreeSet<&str>)> = vec![(
-            ["env", "condition", "meta"]
+            ["env", "environment", "condition", "meta"]
                 .iter()
                 .map(|k| &j[*k])
                 .collect(),
@@ -423,10 +429,33 @@ fn check_field_constraints(doc: &Value) -> Result<(), TestCaseError> {
         if field == "source" {
             let file = s(&v, "file");
             prop_assert!(!file.starts_with('/') && !file.split('/').any(|seg| seg == ".."));
+            prop_assert!(!file.contains('\\'), "backslash in {file}");
             prop_assert!(v["line"].as_u64().unwrap() >= 1 && v["column"].as_u64().unwrap() >= 1);
         }
         if let Some(t) = m.get("timeoutMinutes") {
             prop_assert!(t.as_u64().unwrap() >= 1);
+        }
+        // Display strings that may carry tokens are Values (WP-03 review).
+        if field == "concurrency" {
+            prop_assert!(
+                is_value(&v["group"]),
+                "concurrency.group is not a Value: {v}"
+            );
+        }
+        if field == "environment" {
+            prop_assert!(is_value(&v["name"]), "environment.name is not a Value: {v}");
+        }
+        if let Some(runner) = m.get("runner").and_then(Value::as_str) {
+            let mut chars = runner.chars();
+            prop_assert!(
+                chars
+                    .next()
+                    .is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+                    && chars.all(|c| c.is_ascii_lowercase()
+                        || c.is_ascii_digit()
+                        || matches!(c, '.' | '_' | '-')),
+                "runner {runner}"
+            );
         }
         if field == "retry" {
             prop_assert!(v["maxAttempts"].as_u64().unwrap() >= 1);
@@ -520,9 +549,20 @@ fn generator_covers_every_kind_and_optional_field() {
                 edge_cases.insert("stack meta");
             }
         }
+        for (_, p) in pipelines(&doc) {
+            if arr(p, "triggers").iter().any(|t| t.get("meta").is_some()) {
+                edge_cases.insert("trigger meta");
+            }
+            if arr(p, "jobs")
+                .iter()
+                .any(|j| s(j, "runner").contains(['.', '_']))
+            {
+                edge_cases.insert("runner with . or _");
+            }
+        }
         let mut all = Vec::new();
         objects(&doc, "", &mut all);
-        for (field, m) in all {
+        for (_, m) in all {
             keys.extend(m.keys().cloned());
             for (key, case) in [("items", "empty list attr"), ("entries", "empty map attr")] {
                 if m.get(key)
@@ -531,9 +571,6 @@ fn generator_covers_every_kind_and_optional_field() {
                 {
                     edge_cases.insert(case);
                 }
-            }
-            if field == "overrides" && m.get("path").is_some_and(|p| p == "") {
-                edge_cases.insert("empty override pointer");
             }
             if let Some(k) = m.get("kind").and_then(Value::as_str) {
                 kinds.insert(k.to_string());
@@ -590,8 +627,9 @@ fn generator_covers_every_kind_and_optional_field() {
         BTreeSet::from([
             "empty list attr",
             "empty map attr",
-            "empty override pointer",
-            "stack meta"
+            "runner with . or _",
+            "stack meta",
+            "trigger meta"
         ])
     );
     assert!(

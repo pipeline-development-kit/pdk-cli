@@ -39,7 +39,8 @@ Rust stable pinned in `rust-toolchain.toml`; cargo-nextest, insta, proptest, car
 | `just test-all` | Everything; currently the same as `just test`. |
 | `just golden` | Re-records insta snapshots and shows the diff. Never run in CI. |
 | `just lint` | `cargo fmt --check` and clippy with `-D warnings`. |
-| `just ci` | Exactly what CI runs: `lint`, then `test-all`. |
+| `just coverage` | The Rust tests under cargo-llvm-cov; fails below 85% line coverage for the workspace. |
+| `just ci` | Exactly what CI runs: `lint`, then `test-all`, then `coverage`. |
 | `just sync-spec` | Vendors the `pdk-spec` release pinned in `spec.lock` into `vendor/spec/`. Set `PDK_SPEC_TARBALL` to use a local tarball instead of downloading. |
 | `just e2e`, `just mutants` | Not used yet; they say so and exit 0. |
 

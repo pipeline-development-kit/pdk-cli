@@ -1,0 +1,35 @@
+# Bootstrap CI for pdk-cli. Replaced by a pdk-generated workflow from WP24 onwards.
+# Installs the tools, then runs exactly `just ci`.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  ci:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install just and cargo-nextest
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: just@1.58.0,cargo-nextest@0.9.154
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
+      - name: just ci
+        run: just ci

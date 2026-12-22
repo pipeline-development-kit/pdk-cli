@@ -1,0 +1,16 @@
+[package]
+name = "pdk-cli"
+description = "The pdk command-line tool"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "pdk"
+path = "src/main.rs"
+
+[dev-dependencies]
+assert_cmd = "2.2.2"
+insta = "1.49.0"

@@ -7,9 +7,13 @@
 # - Releases are tags v<version> of pipeline-development-kit/pdk-spec with the asset
 #   pdk-spec-<version>.tar.gz, holding schema/ and conformance/ at the archive root.
 # - PDK_SPEC_TARBALL, when set, is used instead of downloading (tests set it).
-# - On any failure or interruption vendor/spec/ is left as it was: the new tree is staged
-#   in vendor/.sync-spec.*, the old tree is renamed aside, the new one renamed in, and
-#   the old one restored if that second rename fails.
+# - vendor/spec/ only ever holds the complete old tree or the complete new tree. The new
+#   tree is staged in vendor/.sync-spec.*, the old tree is renamed aside, the new one
+#   renamed in, and the old one restored if that rename fails or is interrupted. An
+#   interrupt after the second rename leaves the complete new tree.
+# - Exit 0 means vendor/spec/ holds the pinned release; any other exit means it was left
+#   as it was. SIGINT exits 130 and SIGTERM exits 143. Failing to delete the old tree
+#   after a successful swap is only a warning.
 #
 # Portable POSIX sh: needs curl (only when downloading), sha256sum or shasum, tar, gzip.
 set -eu
@@ -64,7 +68,8 @@ work=
 old=
 
 # cleanup: puts the previous vendor/spec/ back if a swap was interrupted, then
-# removes the staging directory.
+# removes the staging directory (and the old tree inside it). It never fails, so it
+# never changes the exit status.
 cleanup() {
   if [ -n "$old" ] && [ -d "$old" ] && [ ! -e "$vendor/spec" ]; then
     mv "$old" "$vendor/spec" || {
@@ -72,10 +77,22 @@ cleanup() {
       work=
     }
   fi
-  if [ -n "$work" ]; then rm -rf "$work"; fi
+  if [ -n "$work" ]; then
+    rm -rf "$work" || printf 'sync-spec: warning: could not remove %s\n' "$work" >&2
+  fi
 }
+
+# on_signal STATUS: cleans up and exits with STATUS (128 + the signal number).
+on_signal() {
+  printf 'sync-spec: interrupted\n' >&2
+  cleanup
+  trap - EXIT
+  exit "$1"
+}
+
 trap cleanup EXIT
-trap 'printf "sync-spec: interrupted\n" >&2; cleanup; trap - EXIT; exit 130' INT TERM
+trap 'on_signal 130' INT
+trap 'on_signal 143' TERM
 
 mkdir -p "$vendor"
 # Staging lives inside vendor/ so both renames of the swap stay on one filesystem.
@@ -99,8 +116,8 @@ gzip -dc "$tarball" | (cd "$work/spec" && tar -xf -) || die "could not extract $
 [ -d "$work/spec/schema" ] && [ -d "$work/spec/conformance" ] \
   || die "archive must contain schema/ and conformance/ at its root"
 
-# Swap: move the old tree aside, move the new one in, and only then delete the
-# old one. If the second rename fails, the old tree goes back.
+# Swap: move the old tree aside, move the new one in. If the second rename fails,
+# the old tree goes back. The old tree is deleted with the staging dir on exit.
 old="$work/old"
 if [ -e "$vendor/spec" ]; then
   mv "$vendor/spec" "$old" || die "could not move the existing vendor/spec/ aside"
@@ -114,5 +131,4 @@ if ! mv "$work/spec" "$vendor/spec"; then
   fi
   die "could not move the new spec into vendor/spec/; restored the previous contents"
 fi
-rm -rf "$old" || printf 'sync-spec: warning: could not remove the previous contents at %s\n' "$old" >&2
 echo "vendored pdk-spec $version into vendor/spec/"

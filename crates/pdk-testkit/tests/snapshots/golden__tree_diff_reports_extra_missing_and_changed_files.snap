@@ -1,0 +1,8 @@
+---
+source: crates/pdk-testkit/tests/golden.rs
+expression: diff.to_string()
+---
+missing: gone.txt
+extra: new.txt
+changed: bin.dat: first difference at byte 2 (line 1): expected end of file, actual 0x02; sizes 2 and 3 bytes
+changed: ci.yml: first difference at byte 28 (line 3): expected 0x6c, actual 0x6d; sizes 34 and 34 bytes

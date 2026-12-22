@@ -1,0 +1,5 @@
+---
+source: crates/pdk-testkit/tests/golden.rs
+expression: "json!({\"k\": \"\\u{20ac}\"})"
+---
+{"k":"€"}

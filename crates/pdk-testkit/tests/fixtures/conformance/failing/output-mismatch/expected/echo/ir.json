@@ -1,0 +1,1 @@
+{"schemaVersion":"1.0.0","stacks":[{"id":"repo","pipelines":[{"id":"ci","jobs":[{"id":"build","runner":"linux","steps":[{"command":{"kind":"literal","value":"make build"},"id":"compile","kind":"run"}]}],"triggers":[{"branches":["main"],"kind":"pullRequest"}]}]}]}

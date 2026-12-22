@@ -1,0 +1,5 @@
+---
+source: crates/pdk-testkit/tests/golden.rs
+expression: "json!({ \"b\": [3, 1.5, \"x\"], \"a\": {\"z\": null, \"y\": true}, })"
+---
+{"a":{"y":true,"z":null},"b":[3,1.5,"x"]}

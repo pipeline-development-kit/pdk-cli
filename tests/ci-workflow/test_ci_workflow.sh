@@ -48,11 +48,13 @@ just_ci_is_the_last_step_and_the_only_test_or_lint_step() {
 
 tools_are_installed_at_exact_versions_matching_bootstrap() {
   tools=$(grep -E '^ +tool: ' "$WF" | sed -E 's/^ +tool: //')
-  printf '%s\n' "$tools" | grep -Eq '^just@[0-9]+\.[0-9]+\.[0-9]+,cargo-nextest@[0-9]+\.[0-9]+\.[0-9]+$' \
+  printf '%s\n' "$tools" | grep -Eq '^just@[0-9]+\.[0-9]+\.[0-9]+,cargo-nextest@[0-9]+\.[0-9]+\.[0-9]+,cargo-llvm-cov@[0-9]+\.[0-9]+\.[0-9]+$' \
     || fail "tools are not pinned to exact versions: $tools"
-  ci_nextest=$(printf '%s\n' "$tools" | sed -E 's/.*cargo-nextest@//')
-  grep -Eq "cargo install --locked cargo-nextest --version $ci_nextest\$" "$REPO_ROOT/justfile" \
-    || fail "CI installs cargo-nextest $ci_nextest but just bootstrap does not"
+  for tool in cargo-nextest cargo-llvm-cov; do
+    v=$(printf '%s\n' "$tools" | tr ',' '\n' | sed -n "s/^$tool@//p")
+    grep -Eq "cargo install --locked $tool --version $v\$" "$REPO_ROOT/justfile" \
+      || fail "CI installs $tool $v but just bootstrap does not"
+  done
 }
 
 run_case workflow_exists

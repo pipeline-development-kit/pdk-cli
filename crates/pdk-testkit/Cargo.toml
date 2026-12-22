@@ -1,0 +1,17 @@
+[package]
+name = "pdk-testkit"
+description = "Test support for pdk: golden helpers, the conformance runner and IR generators"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+insta = "1.49.0"
+proptest = "1.12.0"
+serde_json = "1.0.154"
+serde_json_canonicalizer = "0.4.1"
+
+[dev-dependencies]
+tempfile = "3.27.0"

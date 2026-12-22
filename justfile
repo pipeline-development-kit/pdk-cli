@@ -9,6 +9,7 @@ default:
 # Install the tools the other recipes need (the Rust toolchain itself comes from rust-toolchain.toml).
 bootstrap:
     cargo install --locked cargo-nextest --version 0.9.154
+    cargo install --locked cargo-llvm-cov --version 0.9.2
 
 # Run the unit, snapshot and shell tests.
 test:
@@ -37,8 +38,12 @@ lint:
     cargo fmt --all --check
     cargo clippy --workspace --all-targets --locked -- -D warnings
 
+# Line-coverage gate (spec, "Coverage and quality gates"): 85% for the workspace.
+coverage:
+    cargo llvm-cov nextest --workspace --all-targets --fail-under-lines 85
+
 # Exactly what CI runs, in the same order.
-ci: lint test-all
+ci: lint test-all coverage
 
 # Vendor the pdk-spec release pinned in spec.lock into vendor/spec/.
 sync-spec:

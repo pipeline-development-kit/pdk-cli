@@ -1,0 +1,24 @@
+---
+source: crates/pdk-testkit/tests/conformance.rs
+expression: report.table()
+---
+conformance target echo: 6 cases, 1 passed, 5 failed
+FAIL  error-mismatch
+FAIL  expected-error-got-files
+FAIL  missing-expected
+FAIL  output-mismatch
+PASS  passing
+FAIL  unexpected-error
+
+error-mismatch: expected the error {"capability":"other/v1","code":"E-CAPABILITY"}
+  but the target failed with {"capability":"unsupported/v1","code":"E-CAPABILITY"}
+
+expected-error-got-files: expected the error {"capability":"unsupported/v1","code":"E-CAPABILITY"} but the target produced files
+
+missing-expected: no expected output: expected/echo/ does not exist
+
+output-mismatch: output differs from expected/echo/
+  missing: summary.txt
+  changed: ir.json: first difference at byte 263 (line 1): expected 0x0a, actual end of file; sizes 264 and 263 bytes
+
+unexpected-error: expected files but the target failed with {"capability":"unsupported/v1","code":"E-CAPABILITY"}

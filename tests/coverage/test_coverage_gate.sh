@@ -62,7 +62,8 @@ new_tiny_workspace() {
 
 # run_coverage DIR: runs `just coverage` in DIR offline, with its own target directory.
 run_coverage() {
-  CARGO_NET_OFFLINE=true CARGO_TARGET_DIR="$1/target" \
+  # Plain output: CI sets CARGO_TERM_COLOR=always, which the checks below cannot read.
+  CARGO_NET_OFFLINE=true CARGO_TARGET_DIR="$1/target" CARGO_TERM_COLOR=never NO_COLOR=1 \
     just --justfile "$1/justfile" --working-directory "$1" coverage 2>&1
 }
 

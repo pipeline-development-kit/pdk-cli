@@ -96,3 +96,8 @@ fn assert_canonical_json_snapshot_records_canonical_bytes() {
         "a": {"z": null, "y": true},
     }));
 }
+
+#[test]
+fn assert_canonical_json_snapshot_takes_a_snapshot_name() {
+    assert_canonical_json_snapshot!("named_canonical_snapshot", json!({"k": "\u{20ac}"}));
+}

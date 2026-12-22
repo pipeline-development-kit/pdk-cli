@@ -21,9 +21,17 @@ pub use tree::FileTree;
 #[macro_export]
 macro_rules! assert_canonical_json_snapshot {
     ($value:expr $(,)?) => {
-        $crate::insta::assert_snapshot!($crate::canonical::to_canonical_string(&$value))
+        $crate::insta::assert_snapshot!(
+            ::core::option::Option::<::std::string::String>::None,
+            $crate::canonical::to_canonical_string(&$value),
+            ::core::stringify!($value)
+        )
     };
     ($name:expr, $value:expr $(,)?) => {
-        $crate::insta::assert_snapshot!($name, $crate::canonical::to_canonical_string(&$value))
+        $crate::insta::assert_snapshot!(
+            $name,
+            $crate::canonical::to_canonical_string(&$value),
+            ::core::stringify!($value)
+        )
     };
 }

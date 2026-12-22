@@ -24,8 +24,11 @@ pub struct Case {
 
 impl Case {
     /// `ir.json` parsed as JSON.
+    ///
+    /// Panics if `ir.json` is not JSON: a broken fixture is a bug in the suite.
     pub fn ir_json(&self) -> Value {
-        todo!()
+        serde_json::from_slice(&self.ir)
+            .unwrap_or_else(|e| panic!("{}/ir.json is not JSON: {e}", self.name))
     }
 }
 
@@ -53,17 +56,70 @@ pub enum DiscoveryError {
 
 impl fmt::Display for DiscoveryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let _ = f;
-        todo!()
+        match self {
+            Self::NoRoot(root) => {
+                write!(f, "conformance root is not a directory: {}", root.display())
+            }
+            Self::Empty(root) => write!(f, "no conformance cases under {}", root.display()),
+            Self::Malformed(cases) => {
+                write!(f, "malformed conformance cases:")?;
+                for (case, missing) in cases {
+                    write!(f, "\n  {case}: missing {}", missing.join(" and "))?;
+                }
+                Ok(())
+            }
+            Self::Io(path, err) => write!(f, "cannot read {}: {err}", path.display()),
+        }
     }
 }
 
 impl std::error::Error for DiscoveryError {}
 
 /// Lists the cases under `root`, in byte order of their names.
+///
+/// Every directory directly under `root` is a case, except hidden ones (names starting
+/// with `.`); files directly under `root` are ignored. A case lacking `ir.json` or
+/// `README.md` is an error, never skipped, and so is a root with no cases.
 pub fn discover(root: &Path) -> Result<Vec<Case>, DiscoveryError> {
-    let _ = root;
-    todo!()
+    if !root.is_dir() {
+        return Err(DiscoveryError::NoRoot(root.to_path_buf()));
+    }
+    let io = |path: &Path| {
+        let path = path.to_path_buf();
+        move |e| DiscoveryError::Io(path, e)
+    };
+    let mut dirs = Vec::new();
+    for entry in std::fs::read_dir(root).map_err(io(root))? {
+        let entry = entry.map_err(io(root))?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with('.') && entry.path().is_dir() {
+            dirs.push((name, entry.path()));
+        }
+    }
+    dirs.sort();
+    if dirs.is_empty() {
+        return Err(DiscoveryError::Empty(root.to_path_buf()));
+    }
+    let malformed: Vec<(String, Vec<&'static str>)> = dirs
+        .iter()
+        .filter_map(|(name, dir)| {
+            let missing: Vec<&'static str> = ["ir.json", "README.md"]
+                .into_iter()
+                .filter(|f| !dir.join(f).is_file())
+                .collect();
+            (!missing.is_empty()).then(|| (name.clone(), missing))
+        })
+        .collect();
+    if !malformed.is_empty() {
+        return Err(DiscoveryError::Malformed(malformed));
+    }
+    dirs.into_iter()
+        .map(|(name, dir)| {
+            let ir_path = dir.join("ir.json");
+            let ir = std::fs::read(&ir_path).map_err(io(&ir_path))?;
+            Ok(Case { name, dir, ir })
+        })
+        .collect()
 }
 
 /// Why a case failed.
@@ -111,27 +167,164 @@ pub struct Report {
 impl Report {
     /// True when every case passed.
     pub fn passed(&self) -> bool {
-        todo!()
+        self.results.iter().all(|r| r.failure.is_none())
     }
 
     /// A per-case pass/fail table followed by the reason for each failure.
     pub fn table(&self) -> String {
-        todo!()
+        let failed = self.results.iter().filter(|r| r.failure.is_some()).count();
+        let mut out = format!(
+            "conformance target {}: {} cases, {} passed, {} failed\n",
+            self.target,
+            self.results.len(),
+            self.results.len() - failed,
+            failed
+        );
+        for r in &self.results {
+            let status = if r.failure.is_some() { "FAIL" } else { "PASS" };
+            out.push_str(&format!("{status}  {}\n", r.name));
+        }
+        for r in &self.results {
+            if let Some(failure) = &r.failure {
+                out.push_str(&format!(
+                    "\n{}: {}\n",
+                    r.name,
+                    failure.describe(&self.target)
+                ));
+            }
+        }
+        out
     }
 
     /// Panics with [`Report::table`] unless every case passed.
     #[track_caller]
     pub fn assert_passed(&self) {
-        todo!()
+        assert!(self.passed(), "conformance cases failed:\n{}", self.table());
+    }
+}
+
+impl Failure {
+    fn describe(&self, target: &str) -> String {
+        let canon = crate::canonical::to_canonical_string;
+        match self {
+            Self::Nondeterministic(detail) => {
+                format!("two runs on the same input differ\n{}", indent(detail))
+            }
+            Self::MissingExpected => {
+                format!("no expected output: expected/{target}/ does not exist")
+            }
+            Self::Mismatch(diff) => {
+                format!(
+                    "output differs from expected/{target}/\n{}",
+                    indent(&diff.to_string())
+                )
+            }
+            Self::ExpectedError(expected) => {
+                format!(
+                    "expected the error {} but the target produced files",
+                    canon(expected)
+                )
+            }
+            Self::UnexpectedError(actual) => {
+                format!(
+                    "expected files but the target failed with {}",
+                    canon(actual)
+                )
+            }
+            Self::ErrorMismatch { expected, actual } => format!(
+                "expected the error {}\n  but the target failed with {}",
+                canon(expected),
+                canon(actual)
+            ),
+            Self::Io(detail) => format!("cannot read the expected output: {detail}"),
+        }
+    }
+}
+
+fn indent(text: &str) -> String {
+    text.lines()
+        .map(|l| format!("  {l}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Describes how two outcomes differ, or `None` when they are byte-identical.
+fn outcome_difference(first: &Outcome, second: &Outcome) -> Option<String> {
+    let canon = crate::canonical::to_canonical_string;
+    match (first, second) {
+        (Outcome::Files(a), Outcome::Files(b)) => {
+            let diff = FileTree::diff(a, b);
+            (!diff.is_empty()).then(|| diff.to_string())
+        }
+        (Outcome::Error(a), Outcome::Error(b)) => {
+            let (a, b) = (canon(a), canon(b));
+            (a != b).then(|| format!("first run failed with {a}\nsecond run failed with {b}"))
+        }
+        (Outcome::Files(_), Outcome::Error(e)) | (Outcome::Error(e), Outcome::Files(_)) => {
+            Some(format!(
+                "one run produced files and the other failed with {}",
+                canon(e)
+            ))
+        }
+    }
+}
+
+fn check_case(case: &Case, target: &str, first: Outcome, second: Outcome) -> Option<Failure> {
+    if let Some(detail) = outcome_difference(&first, &second) {
+        return Some(Failure::Nondeterministic(detail));
+    }
+    let expected_dir = case.dir.join("expected").join(target);
+    if !expected_dir.is_dir() {
+        return Some(Failure::MissingExpected);
+    }
+    let error_file = expected_dir.join("ERROR.json");
+    let canon = crate::canonical::to_canonical_bytes;
+    if error_file.is_file() {
+        let expected: Value = match std::fs::read(&error_file)
+            .map_err(|e| e.to_string())
+            .and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string()))
+        {
+            Ok(v) => v,
+            Err(e) => return Some(Failure::Io(format!("expected/{target}/ERROR.json: {e}"))),
+        };
+        return match first {
+            Outcome::Error(actual) if canon(&actual) == canon(&expected) => None,
+            Outcome::Error(actual) => Some(Failure::ErrorMismatch { expected, actual }),
+            Outcome::Files(_) => Some(Failure::ExpectedError(expected)),
+        };
+    }
+    let expected = match FileTree::read(&expected_dir) {
+        Ok(tree) => tree,
+        Err(e) => return Some(Failure::Io(format!("expected/{target}/: {e}"))),
+    };
+    match first {
+        Outcome::Error(actual) => Some(Failure::UnexpectedError(actual)),
+        Outcome::Files(actual) => {
+            let diff = FileTree::diff(&expected, &actual);
+            (!diff.is_empty()).then_some(Failure::Mismatch(diff))
+        }
     }
 }
 
 /// Runs `target_fn` twice on every case under `root` and checks each result against
 /// `expected/<target>/`. A case passes only if both runs are byte-identical and match.
-pub fn run<F>(root: &Path, target: &str, target_fn: F) -> Result<Report, DiscoveryError>
+pub fn run<F>(root: &Path, target: &str, mut target_fn: F) -> Result<Report, DiscoveryError>
 where
     F: FnMut(&Case) -> Outcome,
 {
-    let _ = (root, target, target_fn);
-    todo!()
+    let results = discover(root)?
+        .iter()
+        .map(|case| {
+            let first = target_fn(case);
+            let second = target_fn(case);
+            CaseResult {
+                name: case.name.clone(),
+                failure: check_case(case, target, first, second),
+            }
+        })
+        .collect();
+    Ok(Report {
+        target: target.to_string(),
+        results,
+    })
 }

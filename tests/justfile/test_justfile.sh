@@ -30,8 +30,8 @@ standard_recipes_exist() {
   done
 }
 
-ci_runs_lint_then_test_all() {
-  [ "$(deps ci)" = "lint test-all" ] || fail "ci depends on '$(deps ci)', expected 'lint test-all'"
+ci_runs_lint_then_test_all_then_coverage() {
+  [ "$(deps ci)" = "lint test-all coverage" ] || fail "ci depends on '$(deps ci)', expected 'lint test-all coverage'"
   body=$(J --show ci | sed -n '/^ci:/,$p' | sed 1d | grep -v '^[[:space:]]*$' || true)
   [ -z "$body" ] || fail "ci has its own commands, expected only dependencies: $body"
 }
@@ -81,7 +81,7 @@ sync_spec_recipe_calls_the_script() {
 }
 
 run_case standard_recipes_exist
-run_case ci_runs_lint_then_test_all
+run_case ci_runs_lint_then_test_all_then_coverage
 run_case ci_never_runs_bootstrap
 run_case lint_denies_warnings_and_checks_formatting
 run_case golden_prints_the_full_diff

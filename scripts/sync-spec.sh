@@ -2,11 +2,14 @@
 # Vendors the pdk-spec release pinned in spec.lock into vendor/spec/.
 #
 # Contract (pdk-spec ADR 015, identical in every pdk repository):
-# - spec.lock is JSON: {"version": "<semver>", "sha256": "<hex>"}; both null means unpinned.
+# - spec.lock is JSON: {"version": "<semver>", "sha256": "<lowercase hex>"}; both null
+#   means unpinned; one null without the other is an error.
 # - Releases are tags v<version> of pipeline-development-kit/pdk-spec with the asset
 #   pdk-spec-<version>.tar.gz, holding schema/ and conformance/ at the archive root.
 # - PDK_SPEC_TARBALL, when set, is used instead of downloading (tests set it).
-# - On any failure vendor/spec/ is left untouched.
+# - On any failure or interruption vendor/spec/ is left as it was: the new tree is staged
+#   in vendor/.sync-spec.*, the old tree is renamed aside, the new one renamed in, and
+#   the old one restored if that second rename fails.
 #
 # Portable POSIX sh: needs curl (only when downloading), sha256sum or shasum, tar, gzip.
 set -eu
@@ -43,9 +46,8 @@ fi
 
 printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$' \
   || die "spec.lock: \"version\" must be a semver string when pinned (got: ${version:-missing})"
-sha256=$(printf '%s' "$sha256" | tr 'A-F' 'a-f')
 printf '%s\n' "$sha256" | grep -Eq '^[0-9a-f]{64}$' \
-  || die "spec.lock: \"sha256\" must be 64 hex characters when pinned (got: ${sha256:-missing})"
+  || die "spec.lock: \"sha256\" must be 64 lowercase hex characters when pinned (got: ${sha256:-missing})"
 
 sha256_of() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -57,10 +59,27 @@ sha256_of() {
   fi
 }
 
-mkdir -p "$root/vendor"
-# Staging lives next to vendor/spec/ so the final move stays on one filesystem.
-work=$(mktemp -d "$root/vendor/.sync-spec.XXXXXX")
-trap 'rm -rf "$work"' EXIT INT TERM
+vendor="$root/vendor"
+work=
+old=
+
+# cleanup: puts the previous vendor/spec/ back if a swap was interrupted, then
+# removes the staging directory.
+cleanup() {
+  if [ -n "$old" ] && [ -d "$old" ] && [ ! -e "$vendor/spec" ]; then
+    mv "$old" "$vendor/spec" || {
+      printf 'sync-spec: could not restore vendor/spec/; previous contents are in %s\n' "$old" >&2
+      work=
+    }
+  fi
+  if [ -n "$work" ]; then rm -rf "$work"; fi
+}
+trap cleanup EXIT
+trap 'printf "sync-spec: interrupted\n" >&2; cleanup; trap - EXIT; exit 130' INT TERM
+
+mkdir -p "$vendor"
+# Staging lives inside vendor/ so both renames of the swap stay on one filesystem.
+work=$(mktemp -d "$vendor/.sync-spec.XXXXXX")
 
 if [ -n "${PDK_SPEC_TARBALL:-}" ]; then
   [ -f "$PDK_SPEC_TARBALL" ] || die "PDK_SPEC_TARBALL does not exist: $PDK_SPEC_TARBALL"
@@ -80,6 +99,20 @@ gzip -dc "$tarball" | (cd "$work/spec" && tar -xf -) || die "could not extract $
 [ -d "$work/spec/schema" ] && [ -d "$work/spec/conformance" ] \
   || die "archive must contain schema/ and conformance/ at its root"
 
-rm -rf "$root/vendor/spec"
-mv "$work/spec" "$root/vendor/spec"
+# Swap: move the old tree aside, move the new one in, and only then delete the
+# old one. If the second rename fails, the old tree goes back.
+old="$work/old"
+if [ -e "$vendor/spec" ]; then
+  mv "$vendor/spec" "$old" || die "could not move the existing vendor/spec/ aside"
+fi
+if ! mv "$work/spec" "$vendor/spec"; then
+  if [ -d "$old" ]; then
+    mv "$old" "$vendor/spec" || {
+      work=
+      die "could not move the new spec into vendor/spec/ and could not restore the previous contents from $old"
+    }
+  fi
+  die "could not move the new spec into vendor/spec/; restored the previous contents"
+fi
+rm -rf "$old" || printf 'sync-spec: warning: could not remove the previous contents at %s\n' "$old" >&2
 echo "vendored pdk-spec $version into vendor/spec/"

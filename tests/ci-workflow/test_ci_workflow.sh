@@ -35,9 +35,31 @@ third_party_actions_are_pinned_to_full_shas() {
   done
 }
 
+just_ci_is_the_last_step_and_the_only_test_or_lint_step() {
+  runs=$(grep -E '^ +(- )?run: ' "$WF" | sed -E 's/^ +(- )?run: //')
+  last_run=$(printf '%s\n' "$runs" | tail -1)
+  [ "$last_run" = "just ci" ] || fail "last run step is '$last_run', not 'just ci'"
+  # Nothing follows the `just ci` step: no further steps or keys in the job.
+  after=$(awk 'found && NF {print} /^ +run: just ci$/ {found=1}' "$WF")
+  [ -z "$after" ] || fail "content after the just ci step: $after"
+  others=$(printf '%s\n' "$runs" | sed '$d' | grep -E 'cargo|just|nextest|clippy|fmt|test|lint' || true)
+  [ -z "$others" ] || fail "other steps run tests or lints: $others"
+}
+
+tools_are_installed_at_exact_versions_matching_bootstrap() {
+  tools=$(grep -E '^ +tool: ' "$WF" | sed -E 's/^ +tool: //')
+  printf '%s\n' "$tools" | grep -Eq '^just@[0-9]+\.[0-9]+\.[0-9]+,cargo-nextest@[0-9]+\.[0-9]+\.[0-9]+$' \
+    || fail "tools are not pinned to exact versions: $tools"
+  ci_nextest=$(printf '%s\n' "$tools" | sed -E 's/.*cargo-nextest@//')
+  grep -Eq "cargo install --locked cargo-nextest --version $ci_nextest\$" "$REPO_ROOT/justfile" \
+    || fail "CI installs cargo-nextest $ci_nextest but just bootstrap does not"
+}
+
 run_case workflow_exists
 run_case job_id_is_exactly_ci
 run_case triggers_on_pull_request_and_push_to_main
 run_case runs_exactly_just_ci
 run_case third_party_actions_are_pinned_to_full_shas
+run_case just_ci_is_the_last_step_and_the_only_test_or_lint_step
+run_case tools_are_installed_at_exact_versions_matching_bootstrap
 finish

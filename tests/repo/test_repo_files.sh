@@ -27,7 +27,14 @@ toolchain_is_pinned_to_an_exact_stable_version() {
   grep -Eq '^channel = "[0-9]+\.[0-9]+\.[0-9]+"$' "$f" || fail "channel is not an exact version"
 }
 
+gitignore_covers_pending_snapshots_and_sync_spec_staging() {
+  f="$REPO_ROOT/.gitignore"
+  grep -Fxq '*.snap.new' "$f" || fail ".gitignore lacks *.snap.new"
+  grep -Fxq '/vendor/.sync-spec.*' "$f" || fail ".gitignore lacks /vendor/.sync-spec.*"
+}
+
 run_case license_is_apache_2_0
 run_case spec_lock_is_committed_unpinned
 run_case toolchain_is_pinned_to_an_exact_stable_version
+run_case gitignore_covers_pending_snapshots_and_sync_spec_staging
 finish

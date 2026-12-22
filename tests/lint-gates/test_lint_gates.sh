@@ -28,17 +28,19 @@ clean_tree_passes_lint() {
   lint || fail "just lint failed on a clean copy: $(tail -20 "$GATES/out")"
 }
 
+# needless_return is warn-by-default, so this only fails if `-D warnings` is in force.
+# (A deny-by-default lint such as eq_op would fail even without the gate.)
 clippy_warning_fails_lint() {
   copy_tree
   cat >> "$WS/crates/pdk-cli/src/main.rs" <<'EOF'
 
 #[allow(dead_code)]
-fn lint_gate_probe(x: u32) -> bool {
-    x == x
+fn lint_gate_probe() -> u32 {
+    return 1;
 }
 EOF
   if lint; then fail "just lint passed despite a clippy warning"; fi
-  grep -q 'eq_op\|equal expressions' "$GATES/out" || fail "failure was not the clippy lint: $(tail -20 "$GATES/out")"
+  grep -q 'needless_return' "$GATES/out" || fail "failure was not the clippy lint: $(tail -20 "$GATES/out")"
 }
 
 misformatted_source_fails_lint() {

@@ -551,8 +551,10 @@ fn generator_covers_every_kind_and_optional_field() {
     );
 }
 
+/// Pins the generator's output. Seed 45 gives a document small enough to review
+/// (three jobs, with output references and matrices) when the generator changes.
 #[test]
 fn generated_ir_for_fixed_seed_snapshot() {
-    let doc = ir_gen::generate(2);
+    let doc = ir_gen::generate(45);
     insta::assert_snapshot!(serde_json::to_string_pretty(&doc).unwrap());
 }

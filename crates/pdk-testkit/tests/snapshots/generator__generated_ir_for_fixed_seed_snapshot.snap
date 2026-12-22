@@ -1,0 +1,402 @@
+---
+source: crates/pdk-testkit/tests/generator.rs
+expression: "serde_json::to_string_pretty(&doc).unwrap()"
+---
+{
+  "dialects": [
+    "github/v1",
+    "gitlab/v2"
+  ],
+  "pdkVersion": "1.0.0",
+  "schemaVersion": "1.0.0",
+  "stacks": [
+    {
+      "id": "repo-0",
+      "params": [
+        {
+          "name": "dry-run"
+        },
+        {
+          "name": "environment"
+        },
+        {
+          "meta": {
+            "path": "repo-0/params/region",
+            "source": {
+              "column": 32,
+              "file": "infra/ci/pipelines.ts",
+              "line": 463
+            }
+          },
+          "name": "region"
+        },
+        {
+          "name": "version"
+        }
+      ],
+      "pipelines": [
+        {
+          "id": "nightly-0",
+          "jobs": [
+            {
+              "id": "scan-1",
+              "matrix": [
+                {
+                  "key": "os",
+                  "values": [
+                    "linux"
+                  ]
+                }
+              ],
+              "runner": "windows",
+              "steps": [
+                {
+                  "id": "notify-0",
+                  "kind": "use",
+                  "outputs": [
+                    "sha"
+                  ],
+                  "ref": "actions/checkout@v4"
+                },
+                {
+                  "id": "checkout-1",
+                  "inputs": [
+                    {
+                      "name": "key",
+                      "value": {
+                        "kind": "literal",
+                        "value": "tab\there"
+                      }
+                    },
+                    {
+                      "name": "token",
+                      "value": {
+                        "kind": "concat",
+                        "parts": [
+                          {
+                            "job": "scan-1",
+                            "kind": "output",
+                            "name": "sha",
+                            "step": "notify-0"
+                          },
+                          {
+                            "kind": "env",
+                            "name": "TARGET"
+                          },
+                          {
+                            "key": "os",
+                            "kind": "matrix"
+                          },
+                          {
+                            "key": "os",
+                            "kind": "matrix"
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "kind": "use",
+                  "outputs": [
+                    "artifact"
+                  ],
+                  "ref": "actions/checkout@v4"
+                },
+                {
+                  "command": {
+                    "kind": "param",
+                    "name": "environment"
+                  },
+                  "id": "checkout-2",
+                  "kind": "run",
+                  "outputs": [
+                    "artifact"
+                  ]
+                },
+                {
+                  "id": "ship-3",
+                  "kind": "use",
+                  "outputs": [
+                    "artifact",
+                    "url"
+                  ],
+                  "ref": "docker://alpine:3.20"
+                }
+              ]
+            },
+            {
+              "env": [
+                {
+                  "name": "TARGET",
+                  "value": {
+                    "kind": "concat",
+                    "parts": [
+                      {
+                        "kind": "literal",
+                        "value": ""
+                      },
+                      {
+                        "kind": "env",
+                        "name": "RUST_LOG"
+                      },
+                      {
+                        "kind": "env",
+                        "name": "NODE_ENV"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "id": "audit-2",
+              "needs": [
+                "scan-0"
+              ],
+              "outputs": [
+                {
+                  "from": {
+                    "output": "artifact",
+                    "step": "unit-3"
+                  },
+                  "name": "url"
+                }
+              ],
+              "runner": "linux",
+              "steps": [
+                {
+                  "dialect": "gitlab/v2",
+                  "id": "setup-0",
+                  "kind": "dialect",
+                  "meta": {
+                    "path": "repo-0/nightly-0/audit-2/setup-0",
+                    "sinks": [
+                      {
+                        "kind": "log"
+                      },
+                      {
+                        "kind": "log"
+                      }
+                    ],
+                    "source": {
+                      "column": 77,
+                      "file": "src/app.py",
+                      "line": 329
+                    }
+                  },
+                  "op": "permissions",
+                  "outputs": [
+                    "artifact",
+                    "version"
+                  ]
+                },
+                {
+                  "condition": {
+                    "kind": "param",
+                    "name": "version"
+                  },
+                  "id": "upload-1",
+                  "inputs": [
+                    {
+                      "name": "args",
+                      "value": {
+                        "job": "audit-2",
+                        "kind": "output",
+                        "name": "artifact",
+                        "step": "setup-0"
+                      }
+                    },
+                    {
+                      "name": "path",
+                      "value": {
+                        "kind": "param",
+                        "name": "version"
+                      }
+                    }
+                  ],
+                  "kind": "use",
+                  "outputs": [
+                    "artifact"
+                  ],
+                  "ref": "actions/checkout@v4"
+                },
+                {
+                  "condition": {
+                    "kind": "literal",
+                    "value": "line one\nline two"
+                  },
+                  "id": "sign-2",
+                  "kind": "use",
+                  "outputs": [
+                    "digest"
+                  ],
+                  "ref": "actions/checkout@v4"
+                },
+                {
+                  "attrs": [
+                    {
+                      "name": "name",
+                      "value": {
+                        "kind": "boolean",
+                        "value": true
+                      }
+                    },
+                    {
+                      "name": "with",
+                      "value": {
+                        "kind": "integer",
+                        "value": 192875509614826
+                      }
+                    }
+                  ],
+                  "dialect": "github/v1",
+                  "id": "unit-3",
+                  "kind": "dialect",
+                  "op": "options",
+                  "outputs": [
+                    "artifact",
+                    "url"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "scan-0",
+              "matrix": [
+                {
+                  "key": "os",
+                  "values": [
+                    "linux"
+                  ]
+                },
+                {
+                  "key": "rust",
+                  "values": [
+                    "1.98.1",
+                    "beta",
+                    "stable"
+                  ]
+                }
+              ],
+              "runner": "windows",
+              "steps": [
+                {
+                  "command": {
+                    "key": "os",
+                    "kind": "matrix"
+                  },
+                  "id": "checkout-0",
+                  "kind": "run",
+                  "meta": {
+                    "path": "repo-0/nightly-0/scan-0/checkout-0",
+                    "sinks": [
+                      {
+                        "kind": "externalNetwork"
+                      },
+                      {
+                        "kind": "externalNetwork"
+                      },
+                      {
+                        "kind": "log"
+                      }
+                    ],
+                    "source": {
+                      "column": 21,
+                      "file": "infra/ci/pipelines.ts",
+                      "line": 487
+                    }
+                  },
+                  "outputs": [
+                    "sha",
+                    "version"
+                  ]
+                },
+                {
+                  "condition": {
+                    "kind": "env",
+                    "name": "NODE_ENV"
+                  },
+                  "id": "sign-1",
+                  "kind": "use",
+                  "ref": "./.github/actions/build"
+                },
+                {
+                  "id": "notify-2",
+                  "inputs": [
+                    {
+                      "name": "path",
+                      "value": {
+                        "kind": "concat",
+                        "parts": [
+                          {
+                            "key": "os",
+                            "kind": "matrix"
+                          },
+                          {
+                            "job": "scan-0",
+                            "kind": "output",
+                            "name": "sha",
+                            "step": "checkout-0"
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "kind": "use",
+                  "ref": "./.github/actions/build"
+                },
+                {
+                  "id": "notify-3",
+                  "kind": "use",
+                  "ref": "./.github/actions/build"
+                }
+              ]
+            }
+          ],
+          "name": "Nightly build",
+          "triggers": [
+            {
+              "kind": "manual",
+              "params": [
+                "region"
+              ]
+            },
+            {
+              "branches": [
+                "feature/**",
+                "main"
+              ],
+              "kind": "pullRequest"
+            },
+            {
+              "kind": "call",
+              "params": [
+                "dry-run"
+              ],
+              "secrets": [
+                "DEPLOY_KEY"
+              ]
+            }
+          ]
+        }
+      ],
+      "secrets": [
+        {
+          "meta": {
+            "labels": [
+              "f-e6ip",
+              "pii"
+            ],
+            "path": "repo-0/secrets/DEPLOY_KEY",
+            "sinks": [
+              {
+                "kind": "externalNetwork"
+              },
+              {
+                "kind": "log"
+              }
+            ]
+          },
+          "name": "DEPLOY_KEY"
+        }
+      ]
+    }
+  ]
+}

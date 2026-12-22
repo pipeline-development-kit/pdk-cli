@@ -49,8 +49,10 @@ lint_denies_warnings_and_checks_formatting() {
 
 golden_prints_the_full_diff() {
   show=$(J --show golden)
-  printf '%s\n' "$show" | grep -Eq 'git diff( |$)' || fail "golden does not run git diff: $show"
+  printf '%s\n' "$show" | grep -Eq 'git --no-pager diff( |$)' || fail "golden does not run git --no-pager diff: $show"
   if printf '%s\n' "$show" | grep -q -- '--stat'; then fail "golden prints only --stat: $show"; fi
+  # A pager would block or truncate the output; every git diff must bypass it.
+  if printf '%s\n' "$show" | grep -Eq 'git diff'; then fail "golden runs git diff through the pager: $show"; fi
 }
 
 bootstrap_pins_cargo_nextest_to_an_exact_version() {
@@ -58,10 +60,23 @@ bootstrap_pins_cargo_nextest_to_an_exact_version() {
     || fail "bootstrap does not pin cargo-nextest: $(J --show bootstrap)"
 }
 
+# Runs the recipe on a copy of the tree, offline: the fake curl fails the case if
+# called, and PDK_SPEC_TARBALL points nowhere. Whether spec.lock is pinned or not,
+# the script's own message proves the recipe called it, and nothing is fetched or
+# rewritten in the real repository.
 sync_spec_recipe_calls_the_script() {
-  # The committed spec.lock is unpinned, so the real script prints its no-op message.
-  out=$(J sync-spec 2>&1) || fail "just sync-spec failed: $out"
-  printf '%s\n' "$out" | grep -Fxq 'spec.lock is unpinned; nothing to sync' \
+  work=$(new_tmpdir)
+  mkdir -p "$work/repo/scripts" "$work/bin"
+  cp "$REPO_ROOT/justfile" "$REPO_ROOT/spec.lock" "$work/repo/"
+  cp "$REPO_ROOT/scripts/sync-spec.sh" "$work/repo/scripts/"
+  printf '#!/bin/sh\necho "curl must not be called" >&2\nexit 97\n' > "$work/bin/curl"
+  chmod +x "$work/bin/curl"
+  missing="$work/no-such-tarball.tar.gz"
+  out=$(PDK_SPEC_TARBALL="$missing" PATH="$work/bin:$PATH" \
+    just --justfile "$work/repo/justfile" --working-directory "$work/repo" sync-spec 2>&1) || true
+  if printf '%s\n' "$out" | grep -q 'curl must not be called'; then fail "curl was called: $out"; fi
+  printf '%s\n' "$out" | grep -Fxq -e 'spec.lock is unpinned; nothing to sync' \
+    -e "sync-spec: PDK_SPEC_TARBALL does not exist: $missing" \
     || fail "just sync-spec did not run scripts/sync-spec.sh: $out"
 }
 

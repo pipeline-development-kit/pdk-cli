@@ -250,8 +250,10 @@ missing_vendor_spec_is_created() {
   assert_no_staging_left
 }
 
-# fake_mv MODE: puts an mv on PATH whose first move onto vendor/spec does MODE
-# ("fail", or "term" to also send SIGTERM to the script); later moves are real.
+# fake_mv MODE: puts an mv on PATH whose first move onto vendor/spec fails. With
+# MODE "term" it first sends SIGTERM to the script; with "int" it sends SIGINT to
+# the script and then to itself, as a Ctrl-C to the process group would.
+# Later moves are real.
 fake_mv() {
   real_mv=$(command -v mv)
   cat > "$WORK/bin/mv" <<EOF
@@ -261,7 +263,10 @@ case "\$last" in
   */vendor/spec)
     if [ ! -e "$WORK/mv.tripped" ]; then
       : > "$WORK/mv.tripped"
-      [ "$1" = term ] && kill -TERM "\$PPID"
+      case "$1" in
+        term) kill -TERM "\$PPID" ;;
+        int) kill -INT "\$PPID"; trap - INT; kill -INT \$\$ ;;
+      esac
       echo "mv: simulated failure moving onto \$last" >&2
       exit 1
     fi
@@ -284,16 +289,41 @@ failed_swap_restores_previous_vendor_spec() {
   assert_no_staging_left
 }
 
-term_during_swap_restores_previous_vendor_spec_and_exits_130() {
+# signal_during_swap MODE STATUS: the swap is interrupted; the old tree comes back.
+signal_during_swap() {
   setup
-  fake_mv term
+  fake_mv "$1"
   pin "$VERSION" "$(sha256_of "$TARBALL")"
   sync "$TARBALL"
   [ -e "$WORK/mv.tripped" ] || fail "the swap was never attempted"
-  [ "$STATUS" -eq 130 ] || fail "expected exit 130, got $STATUS: $(cat "$WORK/err")"
+  [ "$STATUS" -eq "$2" ] || fail "expected exit $2, got $STATUS: $(cat "$WORK/err")"
   assert_stderr 'sync-spec: interrupted'
   assert_vendor_untouched
   assert_no_staging_left
+}
+
+sigint_during_swap_restores_previous_vendor_spec_and_exits_130() {
+  signal_during_swap int 130
+}
+
+sigterm_during_swap_restores_previous_vendor_spec_and_exits_143() {
+  signal_during_swap term 143
+}
+
+# The old tree cannot be fully deleted after the swap (a read-only directory in
+# it). The new tree is in place, so the script must still exit 0 and only warn.
+undeletable_old_tree_still_succeeds_with_a_warning() {
+  setup
+  [ "$(id -u)" -ne 0 ] || fail "must not run as root: root can delete read-only directories"
+  mkdir -p "$WORK/repo/vendor/spec/locked"
+  printf 'x\n' > "$WORK/repo/vendor/spec/locked/FILE"
+  chmod a-w "$WORK/repo/vendor/spec/locked"
+  pin "$VERSION" "$(sha256_of "$TARBALL")"
+  sync "$TARBALL"
+  chmod -R u+w "$WORK/repo/vendor"
+  assert_ok
+  assert_stderr 'sync-spec: warning: could not remove'
+  assert_vendor_is_fixture
 }
 
 run_case unpinned_lock_is_a_noop
@@ -311,5 +341,7 @@ run_case archive_without_schema_is_rejected
 run_case matching_checksum_replaces_vendor_with_archive_contents
 run_case missing_vendor_spec_is_created
 run_case failed_swap_restores_previous_vendor_spec
-run_case term_during_swap_restores_previous_vendor_spec_and_exits_130
+run_case sigint_during_swap_restores_previous_vendor_spec_and_exits_130
+run_case sigterm_during_swap_restores_previous_vendor_spec_and_exits_143
+run_case undeletable_old_tree_still_succeeds_with_a_warning
 finish

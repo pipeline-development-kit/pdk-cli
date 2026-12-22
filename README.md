@@ -4,7 +4,7 @@ The `pdk` command-line tool. This Rust workspace builds the `pdk` binary that te
 
 This is not the library teams import to write pipelines; that is `pipeline-dev-kit`, built in [`pdk-constructs`](https://github.com/pipeline-development-kit/pdk-constructs).
 
-> Status: not started. Implementation follows the [pdk specification](https://github.com/pipeline-development-kit/pdk-spec/blob/main/docs/spec.md).
+> Status: repository skeleton (WP-01). Implementation follows the [pdk specification](https://github.com/pipeline-development-kit/pdk-spec/blob/main/docs/spec.md).
 
 Part of the [pipeline-development-kit](https://github.com/pipeline-development-kit) project. The specification, architecture decisions and shared schemas live in [`pdk-spec`](https://github.com/pipeline-development-kit/pdk-spec).
 
@@ -21,10 +21,28 @@ Part of the [pipeline-development-kit](https://github.com/pipeline-development-k
 - Spec: the pdk CLI (lint, fix, upgrade)
 - Spec: pdk-action and MCP server (MCP half)
 
+## Supported pdk-spec versions
+
+None yet: `spec.lock` stays unpinned until `pdk-spec` v0.1.0 is released.
+
 ## Toolchain
 
 Rust stable pinned in `rust-toolchain.toml`; cargo-nextest, insta, proptest, cargo-mutants, cargo-llvm-cov; clap and miette.
 
+## Commands
+
+`just` is the entry point. Run `just bootstrap` once, then:
+
+| Recipe | What it does |
+| --- | --- |
+| `just test` | Rust tests (cargo-nextest) and the shell test suites under `tests/`. |
+| `just test-all` | Everything; currently the same as `just test`. |
+| `just golden` | Re-records insta snapshots and shows the diff. Never run in CI. |
+| `just lint` | `cargo fmt --check` and clippy with `-D warnings`. |
+| `just ci` | Exactly what CI runs: `lint`, then `test-all`. |
+| `just sync-spec` | Vendors the `pdk-spec` release pinned in `spec.lock` into `vendor/spec/`. Set `PDK_SPEC_TARBALL` to use a local tarball instead of downloading. |
+| `just e2e`, `just mutants` | Not used yet; they say so and exit 0. |
+
 ## Licence
 
-Apache-2.0. The `LICENSE` file is added in work package 01.
+Apache-2.0; see [LICENSE](LICENSE).

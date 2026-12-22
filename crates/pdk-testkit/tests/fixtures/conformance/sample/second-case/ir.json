@@ -1,0 +1,1 @@
+{"schemaVersion":"1.0.0","stacks":[{"id":"repo","pipelines":[{"id":"nightly","jobs":[{"id":"test","runner":"linux","steps":[{"command":{"kind":"literal","value":"make test"},"id":"unit","kind":"run"}]}],"triggers":[{"cron":"0 3 * * *","kind":"schedule"}]}]}]}

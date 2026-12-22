@@ -512,12 +512,29 @@ fn generator_covers_every_kind_and_optional_field() {
     let mut kinds = BTreeSet::new();
     let mut keys = BTreeSet::new();
     let mut job_counts = BTreeSet::new();
+    let mut edge_cases = BTreeSet::new();
     for seed in 0..64 {
         let doc = ir_gen::generate(seed);
+        for st in arr(&doc, "stacks") {
+            if st.get("meta").is_some() {
+                edge_cases.insert("stack meta");
+            }
+        }
         let mut all = Vec::new();
         objects(&doc, "", &mut all);
-        for (_, m) in all {
+        for (field, m) in all {
             keys.extend(m.keys().cloned());
+            for (key, case) in [("items", "empty list attr"), ("entries", "empty map attr")] {
+                if m.get(key)
+                    .and_then(Value::as_array)
+                    .is_some_and(Vec::is_empty)
+                {
+                    edge_cases.insert(case);
+                }
+            }
+            if field == "overrides" && m.get("path").is_some_and(|p| p == "") {
+                edge_cases.insert("empty override pointer");
+            }
             if let Some(k) = m.get("kind").and_then(Value::as_str) {
                 kinds.insert(k.to_string());
             }
@@ -568,6 +585,15 @@ fn generator_covers_every_kind_and_optional_field() {
     ] {
         assert!(keys.contains(key), "field {key} never generated");
     }
+    assert_eq!(
+        edge_cases,
+        BTreeSet::from([
+            "empty list attr",
+            "empty map attr",
+            "empty override pointer",
+            "stack meta"
+        ])
+    );
     assert!(
         job_counts.contains(&1),
         "no single-job pipeline: {job_counts:?}"

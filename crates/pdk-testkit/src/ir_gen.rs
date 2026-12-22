@@ -72,9 +72,10 @@ const ATTR_NAMES: &[&str] = &[
     "fail-fast",
 ];
 const LABELS: &[&str] = &["pii", "confidential", "credential", "internal"];
-const DIALECTS: &[&str] = &["github/v1", "jenkins/v1", "gitlab/v2"];
+/// Dialect names and the version each document declares for them in `dialects`.
+const DIALECTS: &[(&str, &str)] = &[("github", "v1"), ("jenkins", "v1"), ("gitlab", "v2")];
 const OPS: &[&str] = &[
-    "workflow-dispatch",
+    "workflowDispatch",
     "permissions",
     "cache",
     "services",
@@ -238,6 +239,9 @@ impl Builder {
         let mut stack = Map::new();
         stack.insert("id".into(), json!(id));
         stack.insert("pipelines".into(), Value::Array(pipelines));
+        if let Some(meta) = self.meta(id.clone(), &Scope::global()) {
+            stack.insert("meta".into(), meta);
+        }
         // Declare every secret and param the stack references, and sometimes an
         // unreferenced one.
         let mut secrets = std::mem::take(&mut self.secrets);
@@ -344,9 +348,9 @@ impl Builder {
 
     /// Fills `dialect`, `op` and `attrs?` of a dialect trigger or step.
     fn dialect_op(&mut self, node: &mut Map<String, Value>, scope: &Scope) {
-        let dialect = self.word(DIALECTS);
-        self.dialects.insert(dialect.clone());
-        node.insert("dialect".into(), json!(dialect));
+        let (name, version) = *self.pick(DIALECTS);
+        self.dialects.insert(format!("{name}/{version}"));
+        node.insert("dialect".into(), json!(name));
         node.insert("op".into(), json!(self.word(OPS)));
         if self.chance(1, 2) {
             let attrs = self.attr_map(scope, 0);
@@ -381,13 +385,19 @@ impl Builder {
             "boolean" => json!({"kind": "boolean", "value": self.chance(1, 2)}),
             "value" => json!({"kind": "value", "value": self.value(scope, true)}),
             "list" => {
-                let items: Vec<Value> = (0..self.range(1, 3))
+                // `items` is required, so it may be empty.
+                let items: Vec<Value> = (0..self.range(0, 3))
                     .map(|_| self.attr_value(scope, depth + 1))
                     .collect();
                 json!({"kind": "list", "items": items})
             }
             _ => {
-                let entries = self.attr_map(scope, depth);
+                // `entries` is required, so it may be empty.
+                let entries = if self.chance(1, 5) {
+                    BTreeMap::new()
+                } else {
+                    self.attr_map(scope, depth)
+                };
                 json!({"kind": "map", "entries": Self::entries(entries, "name", "value")})
             }
         }
@@ -487,11 +497,12 @@ impl Builder {
         if self.chance(1, 4) {
             let overrides: Vec<Value> = (0..self.range(1, 2))
                 .map(|_| {
-                    let segments: Vec<String> = (0..self.range(1, 3))
+                    // Zero segments is the empty pointer: the whole node.
+                    let segments: Vec<String> = (0..self.range(0, 3))
                         .map(|_| self.word(POINTER_SEGMENTS))
                         .collect();
                     json!({
-                        "path": format!("/{}", segments.join("/")),
+                        "path": segments.iter().map(|s| format!("/{s}")).collect::<String>(),
                         "value": self.attr_value(scope, 1),
                     })
                 })

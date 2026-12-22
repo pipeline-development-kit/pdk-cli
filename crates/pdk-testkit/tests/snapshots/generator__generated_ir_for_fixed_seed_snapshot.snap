@@ -7,7 +7,7 @@ expression: "serde_json::to_string_pretty(&doc).unwrap()"
     "github/v1",
     "gitlab/v2"
   ],
-  "pdkVersion": "1.0.0",
+  "pdkVersion": "0.1.0",
   "schemaVersion": "1.0.0",
   "stacks": [
     {
@@ -20,14 +20,6 @@ expression: "serde_json::to_string_pretty(&doc).unwrap()"
           "name": "environment"
         },
         {
-          "meta": {
-            "path": "repo-0/params/region",
-            "source": {
-              "column": 32,
-              "file": "infra/ci/pipelines.ts",
-              "line": 463
-            }
-          },
           "name": "region"
         },
         {
@@ -162,7 +154,7 @@ expression: "serde_json::to_string_pretty(&doc).unwrap()"
               "runner": "linux",
               "steps": [
                 {
-                  "dialect": "gitlab/v2",
+                  "dialect": "gitlab",
                   "id": "setup-0",
                   "kind": "dialect",
                   "meta": {
@@ -246,7 +238,7 @@ expression: "serde_json::to_string_pretty(&doc).unwrap()"
                       }
                     }
                   ],
-                  "dialect": "github/v1",
+                  "dialect": "github",
                   "id": "unit-3",
                   "kind": "dialect",
                   "op": "options",
@@ -379,21 +371,6 @@ expression: "serde_json::to_string_pretty(&doc).unwrap()"
       ],
       "secrets": [
         {
-          "meta": {
-            "labels": [
-              "f-e6ip",
-              "pii"
-            ],
-            "path": "repo-0/secrets/DEPLOY_KEY",
-            "sinks": [
-              {
-                "kind": "externalNetwork"
-              },
-              {
-                "kind": "log"
-              }
-            ]
-          },
           "name": "DEPLOY_KEY"
         }
       ]

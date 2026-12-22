@@ -8,7 +8,7 @@ default:
 
 # Install the tools the other recipes need (the Rust toolchain itself comes from rust-toolchain.toml).
 bootstrap:
-    cargo install --locked cargo-nextest
+    cargo install --locked cargo-nextest --version 0.9.154
 
 # Run the unit, snapshot and shell tests.
 test:
@@ -18,11 +18,11 @@ test:
 # Run everything. There is no affected-only filter yet, so this is the same as `test`.
 test-all: test
 
-# Re-record insta snapshots and show what changed. Never run in CI.
+# Re-record insta snapshots and print the full diff, including new snapshots. Never run in CI.
 golden:
     INSTA_UPDATE=always INSTA_FORCE_PASS=1 cargo nextest run --workspace --all-targets
-    git status --short -- '*.snap'
-    git diff --stat -- '*.snap'
+    git diff -- '*.snap'
+    git ls-files --others --exclude-standard -- '*.snap' | while IFS= read -r f; do git diff --no-index -- /dev/null "$f" || true; done
 
 # Parity and act smoke tests.
 e2e:

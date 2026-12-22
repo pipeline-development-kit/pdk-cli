@@ -1,3 +1,5 @@
 target/
 pdk.out/
 .DS_Store
+*.snap.new
+/vendor/.sync-spec.*

@@ -78,8 +78,9 @@ fn is_label(label: &str) -> bool {
         && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
+/// A JSON Pointer; the empty pointer (the whole node) is allowed.
 fn is_json_pointer(p: &str) -> bool {
-    p.starts_with('/') && {
+    (p.is_empty() || p.starts_with('/')) && {
         let mut chars = p.chars().peekable();
         let mut ok = true;
         while let Some(c) = chars.next() {
@@ -224,8 +225,10 @@ fn check_canonical_form(v: &Value, field: &str) -> Result<(), TestCaseError> {
             }
         }
         Value::Array(items) => {
+            // `items` (list attrs) and `entries` (map attrs) are required, so they may be
+            // empty; every optional array is absent or non-empty.
             prop_assert!(
-                !items.is_empty(),
+                !items.is_empty() || matches!(field, "items" | "entries"),
                 "empty array {field} (absent means empty)"
             );
             if items.iter().all(Value::is_string) && SET_KEYS.contains(&field) {
@@ -259,8 +262,8 @@ fn check_canonical_form(v: &Value, field: &str) -> Result<(), TestCaseError> {
 }
 
 /// Every output, secret, param and matrix reference resolves in its scope, job outputs
-/// come from a step in the job that declares them, and `dialects` lists exactly the
-/// dialects used.
+/// come from a step in the job that declares them, and `dialects` lists one
+/// `name/vN` for each dialect name the dialect ops use, and no others.
 fn check_references(doc: &Value) -> Result<(), TestCaseError> {
     let mut used_dialects = BTreeSet::new();
     let mut all = Vec::new();
@@ -270,11 +273,17 @@ fn check_references(doc: &Value) -> Result<(), TestCaseError> {
             used_dialects.insert(m["dialect"].as_str().unwrap());
         }
     }
-    let declared: BTreeSet<&str> = arr(doc, "dialects")
+    let declared: Vec<&str> = arr(doc, "dialects")
         .iter()
-        .map(|d| d.as_str().unwrap())
+        .map(|d| d.as_str().unwrap().split('/').next().unwrap())
         .collect();
-    prop_assert_eq!(&declared, &used_dialects);
+    let declared_names: BTreeSet<&str> = declared.iter().copied().collect();
+    prop_assert_eq!(
+        declared.len(),
+        declared_names.len(),
+        "one version per dialect"
+    );
+    prop_assert_eq!(&declared_names, &used_dialects);
 
     for st in arr(doc, "stacks") {
         let secrets: BTreeSet<&str> = arr(st, "secrets").iter().map(|x| s(x, "name")).collect();
@@ -386,6 +395,15 @@ fn check_job_references(p: &Value) -> Result<(), TestCaseError> {
 
 fn check_field_constraints(doc: &Value) -> Result<(), TestCaseError> {
     prop_assert_eq!(&doc["schemaVersion"], "1.0.0");
+    for d in arr(doc, "dialects") {
+        let (name, version) = d.as_str().unwrap().split_once("/v").expect("name/vN");
+        prop_assert!(is_label(name), "dialect {d}");
+        prop_assert!(
+            version.starts_with(|c: char| ('1'..='9').contains(&c))
+                && version.chars().all(|c| c.is_ascii_digit()),
+            "dialect {d}"
+        );
+    }
     let mut all = Vec::new();
     objects(doc, "", &mut all);
     for (field, m) in all {
@@ -417,6 +435,15 @@ fn check_field_constraints(doc: &Value) -> Result<(), TestCaseError> {
             let parts = arr(&v, "parts");
             prop_assert!(parts.len() >= 2, "concat with {} parts", parts.len());
             prop_assert!(parts.iter().all(|p| p["kind"] != "concat"), "nested concat");
+        }
+        if m.get("kind").and_then(Value::as_str) == Some("dialect") {
+            prop_assert!(is_label(s(&v, "dialect")), "dialect name {v}");
+            let op = s(&v, "op");
+            prop_assert!(
+                op.starts_with(|c: char| c.is_ascii_lowercase())
+                    && op.chars().all(|c| c.is_ascii_alphanumeric()),
+                "op name {op}"
+            );
         }
         if field == "matrix" && m.contains_key("key") {
             prop_assert!(!arr(&v, "values").is_empty());

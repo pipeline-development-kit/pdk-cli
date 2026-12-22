@@ -104,12 +104,8 @@ pub fn discover(root: &Path) -> Result<Vec<Case>, DiscoveryError> {
     let malformed: Vec<(String, Vec<String>)> = dirs
         .iter()
         .filter_map(|(name, dir)| {
-            let missing: Vec<String> = ["ir.json", "README.md"]
-                .into_iter()
-                .filter(|f| !dir.join(f).is_file())
-                .map(|f| format!("missing {f}"))
-                .collect();
-            (!missing.is_empty()).then(|| (name.clone(), missing))
+            let problems = case_problems(dir);
+            (!problems.is_empty()).then(|| (name.clone(), problems))
         })
         .collect();
     if !malformed.is_empty() {
@@ -122,6 +118,56 @@ pub fn discover(root: &Path) -> Result<Vec<Case>, DiscoveryError> {
             Ok(Case { name, dir, ir })
         })
         .collect()
+}
+
+/// What is wrong with a case directory, for every target: missing files, `ir.json`
+/// or an `ERROR.json` that is not JSON or cannot be read, and an expected output that
+/// holds `ERROR.json` alongside other files (it would expect an error and files).
+fn case_problems(dir: &Path) -> Vec<String> {
+    let mut problems: Vec<String> = ["ir.json", "README.md"]
+        .into_iter()
+        .filter(|f| !dir.join(f).is_file())
+        .map(|f| format!("missing {f}"))
+        .collect();
+    if problems.is_empty() {
+        if let Err(e) = read_json(&dir.join("ir.json")) {
+            problems.push(format!("ir.json {e}"));
+        }
+    }
+    let mut targets: Vec<_> = std::fs::read_dir(dir.join("expected"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
+        .collect();
+    targets.sort();
+    for (target, path) in targets {
+        let error_file = path.join("ERROR.json");
+        if !error_file.exists() {
+            continue;
+        }
+        if let Err(e) = read_json(&error_file) {
+            problems.push(format!("expected/{target}/ERROR.json {e}"));
+        }
+        let others = std::fs::read_dir(&path)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|e| e.file_name() != "ERROR.json");
+        if others {
+            problems.push(format!(
+                "expected/{target}/ holds ERROR.json alongside other files"
+            ));
+        }
+    }
+    problems
+}
+
+/// Reads and parses a JSON file; the error says which step failed.
+fn read_json(path: &Path) -> Result<Value, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot be read: {e}"))?;
+    serde_json::from_slice(&bytes).map_err(|e| format!("is not valid JSON: {e}"))
 }
 
 /// Why a case failed.
@@ -282,12 +328,11 @@ fn check_case(case: &Case, target: &str, first: Outcome, second: Outcome) -> Opt
     let error_file = expected_dir.join("ERROR.json");
     let canon = crate::canonical::to_canonical_bytes;
     if error_file.is_file() {
-        let expected: Value = match std::fs::read(&error_file)
-            .map_err(|e| e.to_string())
-            .and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string()))
-        {
+        // Discovery has already rejected an unreadable or invalid ERROR.json; this only
+        // fails if the file changed since.
+        let expected = match read_json(&error_file) {
             Ok(v) => v,
-            Err(e) => return Some(Failure::Io(format!("expected/{target}/ERROR.json: {e}"))),
+            Err(e) => return Some(Failure::Io(format!("expected/{target}/ERROR.json {e}"))),
         };
         return match first {
             Outcome::Error(actual) if canon(&actual) == canon(&expected) => None,

@@ -143,6 +143,13 @@ const MATRIX: &[(&str, &[&str])] = &[
 const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 
 /// What a Value may refer to where it appears.
+///
+/// These limits are the generator's choices, not IR rules: the IR does not say where a
+/// Value may refer to what. They keep every reference resolvable without a second pass:
+/// output and matrix references appear only inside jobs, which have upstream jobs,
+/// earlier steps and a matrix; and the meta on a secret or param declaration refers to
+/// no secrets or params, because the declarations are written after the references are
+/// collected.
 #[derive(Clone, Default)]
 struct Scope {
     /// Secret and param references are allowed (not inside a secret or param's meta).

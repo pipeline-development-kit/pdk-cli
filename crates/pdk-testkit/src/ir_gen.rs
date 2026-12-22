@@ -57,7 +57,14 @@ const STEP_WORDS: &[&str] = &[
 const STACK_WORDS: &[&str] = &["repo", "infra", "web", "api"];
 const PIPELINE_WORDS: &[&str] = &["ci", "release", "nightly", "docs", "deploy"];
 const PIPELINE_NAMES: &[&str] = &["CI", "Release", "Nightly build", "Docs \u{e9}dition"];
-const RUNNERS: &[&str] = &["linux", "macos", "windows", "linux-arm"];
+const RUNNERS: &[&str] = &[
+    "linux",
+    "macos",
+    "windows",
+    "linux-arm",
+    "ubuntu-24.04",
+    "self_hosted",
+];
 const SECRETS: &[&str] = &["NPM_TOKEN", "DEPLOY_KEY", "SIGNING_KEY", "API_TOKEN"];
 const PARAMS: &[&str] = &["environment", "version", "dry-run", "region"];
 const ENV_NAMES: &[&str] = &["CI", "RUST_LOG", "NODE_ENV", "TARGET", "PROFILE"];
@@ -276,7 +283,9 @@ impl Builder {
     fn pipeline(&mut self, stack: &str, index: u64) -> Value {
         let id = format!("{}-{index}", self.word(PIPELINE_WORDS));
         let path = format!("{stack}/{id}");
-        let triggers: Vec<Value> = (0..self.range(1, 3)).map(|_| self.trigger()).collect();
+        let triggers: Vec<Value> = (0..self.range(1, 3))
+            .map(|i| self.trigger(&format!("{path}/trigger-{i}")))
+            .collect();
         let jobs = self.jobs(&path);
         let mut p = Map::new();
         p.insert("id".into(), json!(id));
@@ -287,7 +296,8 @@ impl Builder {
         }
         if self.chance(1, 4) {
             let mut c = Map::new();
-            c.insert("group".into(), json!(self.word(CONCURRENCY)));
+            let group = self.text_value(CONCURRENCY, &Scope::global());
+            c.insert("group".into(), group);
             if self.chance(1, 2) {
                 c.insert("cancelInProgress".into(), json!(self.chance(1, 2)));
             }
@@ -299,7 +309,17 @@ impl Builder {
         Value::Object(p)
     }
 
-    fn trigger(&mut self) -> Value {
+    /// A Value for a display string: usually a literal from `pool`, sometimes any
+    /// Value in `scope` (a token).
+    fn text_value(&mut self, pool: &[&str], scope: &Scope) -> Value {
+        if self.chance(1, 3) {
+            self.value(scope, true)
+        } else {
+            json!({"kind": "literal", "value": self.word(pool)})
+        }
+    }
+
+    fn trigger(&mut self, path: &str) -> Value {
         let mut t = Map::new();
         let kind = *self.pick(&[
             "push",
@@ -342,6 +362,9 @@ impl Builder {
                 }
             }
             _ => self.dialect_op(&mut t, &Scope::global()),
+        }
+        if let Some(meta) = self.meta(path.to_string(), &Scope::global()) {
+            t.insert("meta".into(), meta);
         }
         Value::Object(t)
     }
@@ -497,8 +520,8 @@ impl Builder {
         if self.chance(1, 4) {
             let overrides: Vec<Value> = (0..self.range(1, 2))
                 .map(|_| {
-                    // Zero segments is the empty pointer: the whole node.
-                    let segments: Vec<String> = (0..self.range(0, 3))
+                    // At least one segment: the empty pointer is not allowed.
+                    let segments: Vec<String> = (0..self.range(1, 3))
                         .map(|_| self.word(POINTER_SEGMENTS))
                         .collect();
                     json!({
@@ -638,10 +661,8 @@ impl Builder {
             j.insert("approval".into(), json!({"group": self.word(GROUPS)}));
         }
         if self.chance(1, 6) {
-            j.insert(
-                "environment".into(),
-                json!({"name": self.word(ENVIRONMENTS)}),
-            );
+            let name = self.text_value(ENVIRONMENTS, &scope);
+            j.insert("environment".into(), json!({ "name": name }));
         }
         if self.chance(1, 6) {
             j.insert("condition".into(), self.value(&scope, true));

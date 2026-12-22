@@ -4,23 +4,15 @@ expression: "serde_json::to_string_pretty(&doc).unwrap()"
 ---
 {
   "dialects": [
-    "github/v1",
-    "gitlab/v2"
+    "github/v1"
   ],
-  "pdkVersion": "0.1.0",
   "schemaVersion": "1.0.0",
   "stacks": [
     {
-      "id": "repo-0",
+      "id": "api-0",
       "params": [
         {
           "name": "dry-run"
-        },
-        {
-          "name": "environment"
-        },
-        {
-          "name": "region"
         },
         {
           "name": "version"
@@ -28,348 +20,330 @@ expression: "serde_json::to_string_pretty(&doc).unwrap()"
       ],
       "pipelines": [
         {
-          "id": "nightly-0",
+          "concurrency": {
+            "cancelInProgress": false,
+            "group": {
+              "kind": "literal",
+              "value": "deploy-prod"
+            }
+          },
+          "id": "release-0",
           "jobs": [
             {
-              "id": "scan-1",
-              "matrix": [
+              "env": [
                 {
-                  "key": "os",
-                  "values": [
-                    "linux"
-                  ]
-                }
-              ],
-              "runner": "windows",
-              "steps": [
-                {
-                  "id": "notify-0",
-                  "kind": "use",
-                  "outputs": [
-                    "sha"
-                  ],
-                  "ref": "actions/checkout@v4"
+                  "name": "CI",
+                  "value": {
+                    "kind": "param",
+                    "name": "version"
+                  }
                 },
                 {
-                  "id": "checkout-1",
+                  "name": "NODE_ENV",
+                  "value": {
+                    "kind": "literal",
+                    "value": "echo \"quoted\" \\ backslash"
+                  }
+                },
+                {
+                  "name": "RUST_LOG",
+                  "value": {
+                    "kind": "env",
+                    "name": "TARGET"
+                  }
+                }
+              ],
+              "id": "e2e-1",
+              "meta": {
+                "overrides": [
+                  {
+                    "path": "/permissions/with/permissions",
+                    "value": {
+                      "kind": "boolean",
+                      "value": true
+                    }
+                  }
+                ],
+                "path": "api-0/release-0/e2e-1"
+              },
+              "outputs": [
+                {
+                  "from": {
+                    "output": "url",
+                    "step": "ship-1"
+                  },
+                  "name": "artifact"
+                },
+                {
+                  "from": {
+                    "output": "url",
+                    "step": "ship-1"
+                  },
+                  "name": "digest"
+                }
+              ],
+              "retry": {
+                "maxAttempts": 1
+              },
+              "runner": "self_hosted",
+              "steps": [
+                {
+                  "condition": {
+                    "kind": "secret",
+                    "name": "DEPLOY_KEY"
+                  },
+                  "dialect": "github",
+                  "id": "sign-0",
+                  "kind": "dialect",
+                  "op": "options"
+                },
+                {
+                  "command": {
+                    "kind": "literal",
+                    "value": ""
+                  },
+                  "id": "ship-1",
+                  "kind": "run",
+                  "network": true,
+                  "outputs": [
+                    "url"
+                  ]
+                },
+                {
+                  "id": "checkout-2",
                   "inputs": [
                     {
-                      "name": "key",
+                      "name": "args",
                       "value": {
                         "kind": "literal",
                         "value": "tab\there"
                       }
                     },
                     {
-                      "name": "token",
+                      "name": "path",
                       "value": {
                         "kind": "concat",
                         "parts": [
                           {
-                            "job": "scan-1",
-                            "kind": "output",
-                            "name": "sha",
-                            "step": "notify-0"
+                            "kind": "literal",
+                            "value": "emoji 😀"
                           },
                           {
-                            "kind": "env",
-                            "name": "TARGET"
+                            "kind": "literal",
+                            "value": "café €5"
                           },
                           {
-                            "key": "os",
-                            "kind": "matrix"
+                            "kind": "literal",
+                            "value": "echo \"quoted\" \\ backslash"
                           },
                           {
-                            "key": "os",
-                            "kind": "matrix"
+                            "kind": "secret",
+                            "name": "DEPLOY_KEY"
                           }
                         ]
+                      }
+                    },
+                    {
+                      "name": "token",
+                      "value": {
+                        "kind": "secret",
+                        "name": "API_TOKEN"
                       }
                     }
                   ],
                   "kind": "use",
-                  "outputs": [
-                    "artifact"
-                  ],
-                  "ref": "actions/checkout@v4"
-                },
-                {
-                  "command": {
-                    "kind": "param",
-                    "name": "environment"
-                  },
-                  "id": "checkout-2",
-                  "kind": "run",
-                  "outputs": [
-                    "artifact"
-                  ]
-                },
-                {
-                  "id": "ship-3",
-                  "kind": "use",
-                  "outputs": [
-                    "artifact",
-                    "url"
-                  ],
                   "ref": "docker://alpine:3.20"
                 }
               ]
             },
             {
-              "env": [
-                {
-                  "name": "TARGET",
-                  "value": {
-                    "kind": "concat",
-                    "parts": [
-                      {
-                        "kind": "literal",
-                        "value": ""
-                      },
-                      {
-                        "kind": "env",
-                        "name": "RUST_LOG"
-                      },
-                      {
-                        "kind": "env",
-                        "name": "NODE_ENV"
-                      }
-                    ]
-                  }
-                }
-              ],
-              "id": "audit-2",
-              "needs": [
-                "scan-0"
-              ],
+              "id": "lint-0",
               "outputs": [
                 {
                   "from": {
-                    "output": "artifact",
-                    "step": "unit-3"
+                    "output": "digest",
+                    "step": "sign-1"
                   },
-                  "name": "url"
+                  "name": "artifact"
+                },
+                {
+                  "from": {
+                    "output": "digest",
+                    "step": "sign-1"
+                  },
+                  "name": "sha"
                 }
               ],
-              "runner": "linux",
-              "steps": [
-                {
-                  "dialect": "gitlab",
-                  "id": "setup-0",
-                  "kind": "dialect",
-                  "meta": {
-                    "path": "repo-0/nightly-0/audit-2/setup-0",
-                    "sinks": [
-                      {
-                        "kind": "log"
-                      },
-                      {
-                        "kind": "log"
-                      }
-                    ],
-                    "source": {
-                      "column": 77,
-                      "file": "src/app.py",
-                      "line": 329
-                    }
-                  },
-                  "op": "permissions",
-                  "outputs": [
-                    "artifact",
-                    "version"
-                  ]
-                },
-                {
-                  "condition": {
-                    "kind": "param",
-                    "name": "version"
-                  },
-                  "id": "upload-1",
-                  "inputs": [
-                    {
-                      "name": "args",
-                      "value": {
-                        "job": "audit-2",
-                        "kind": "output",
-                        "name": "artifact",
-                        "step": "setup-0"
-                      }
-                    },
-                    {
-                      "name": "path",
-                      "value": {
-                        "kind": "param",
-                        "name": "version"
-                      }
-                    }
-                  ],
-                  "kind": "use",
-                  "outputs": [
-                    "artifact"
-                  ],
-                  "ref": "actions/checkout@v4"
-                },
-                {
-                  "condition": {
-                    "kind": "literal",
-                    "value": "line one\nline two"
-                  },
-                  "id": "sign-2",
-                  "kind": "use",
-                  "outputs": [
-                    "digest"
-                  ],
-                  "ref": "actions/checkout@v4"
-                },
-                {
-                  "attrs": [
-                    {
-                      "name": "name",
-                      "value": {
-                        "kind": "boolean",
-                        "value": true
-                      }
-                    },
-                    {
-                      "name": "with",
-                      "value": {
-                        "kind": "integer",
-                        "value": 192875509614826
-                      }
-                    }
-                  ],
-                  "dialect": "github",
-                  "id": "unit-3",
-                  "kind": "dialect",
-                  "op": "options",
-                  "outputs": [
-                    "artifact",
-                    "url"
-                  ]
-                }
-              ]
-            },
-            {
-              "id": "scan-0",
-              "matrix": [
-                {
-                  "key": "os",
-                  "values": [
-                    "linux"
-                  ]
-                },
-                {
-                  "key": "rust",
-                  "values": [
-                    "1.98.1",
-                    "beta",
-                    "stable"
-                  ]
-                }
-              ],
-              "runner": "windows",
+              "retry": {
+                "maxAttempts": 5
+              },
+              "runner": "linux-arm",
               "steps": [
                 {
                   "command": {
-                    "key": "os",
-                    "kind": "matrix"
-                  },
-                  "id": "checkout-0",
-                  "kind": "run",
-                  "meta": {
-                    "path": "repo-0/nightly-0/scan-0/checkout-0",
-                    "sinks": [
-                      {
-                        "kind": "externalNetwork"
-                      },
-                      {
-                        "kind": "externalNetwork"
-                      },
-                      {
-                        "kind": "log"
-                      }
-                    ],
-                    "source": {
-                      "column": 21,
-                      "file": "infra/ci/pipelines.ts",
-                      "line": 487
-                    }
-                  },
-                  "outputs": [
-                    "sha",
-                    "version"
-                  ]
-                },
-                {
-                  "condition": {
                     "kind": "env",
                     "name": "NODE_ENV"
                   },
-                  "id": "sign-1",
-                  "kind": "use",
-                  "ref": "./.github/actions/build"
-                },
-                {
-                  "id": "notify-2",
-                  "inputs": [
+                  "env": [
                     {
-                      "name": "path",
+                      "name": "NODE_ENV",
                       "value": {
                         "kind": "concat",
                         "parts": [
                           {
-                            "key": "os",
-                            "kind": "matrix"
+                            "kind": "literal",
+                            "value": "line one\nline two"
                           },
                           {
-                            "job": "scan-0",
-                            "kind": "output",
-                            "name": "sha",
-                            "step": "checkout-0"
+                            "kind": "secret",
+                            "name": "DEPLOY_KEY"
+                          },
+                          {
+                            "kind": "literal",
+                            "value": "tab\there"
+                          },
+                          {
+                            "kind": "literal",
+                            "value": "tab\there"
                           }
                         ]
                       }
+                    },
+                    {
+                      "name": "PROFILE",
+                      "value": {
+                        "kind": "secret",
+                        "name": "API_TOKEN"
+                      }
                     }
                   ],
-                  "kind": "use",
-                  "ref": "./.github/actions/build"
+                  "id": "unit-0",
+                  "kind": "run"
                 },
                 {
-                  "id": "notify-3",
+                  "id": "sign-1",
                   "kind": "use",
+                  "outputs": [
+                    "digest"
+                  ],
                   "ref": "./.github/actions/build"
+                }
+              ]
+            },
+            {
+              "environment": {
+                "name": {
+                  "kind": "literal",
+                  "value": "staging"
+                }
+              },
+              "id": "audit-3",
+              "needs": [
+                "e2e-1",
+                "lint-0"
+              ],
+              "runner": "ubuntu-24.04",
+              "steps": [
+                {
+                  "command": {
+                    "kind": "env",
+                    "name": "PROFILE"
+                  },
+                  "id": "unit-0",
+                  "kind": "run"
+                }
+              ],
+              "timeoutMinutes": 43
+            },
+            {
+              "env": [
+                {
+                  "name": "PROFILE",
+                  "value": {
+                    "job": "e2e-1",
+                    "kind": "output",
+                    "name": "digest"
+                  }
+                }
+              ],
+              "id": "deploy-2",
+              "needs": [
+                "e2e-1"
+              ],
+              "runner": "self_hosted",
+              "steps": [
+                {
+                  "id": "notify-0",
+                  "kind": "use",
+                  "ref": "docker://alpine:3.20"
+                },
+                {
+                  "id": "sign-1",
+                  "kind": "use",
+                  "meta": {
+                    "labels": [
+                      "internal"
+                    ],
+                    "path": "api-0/release-0/deploy-2/sign-1"
+                  },
+                  "ref": "actions/checkout@v4"
                 }
               ]
             }
           ],
-          "name": "Nightly build",
           "triggers": [
             {
-              "kind": "manual",
-              "params": [
-                "region"
-              ]
-            },
-            {
               "branches": [
+                "develop",
                 "feature/**",
                 "main"
               ],
-              "kind": "pullRequest"
+              "kind": "pullRequest",
+              "meta": {
+                "labels": [
+                  "confidential",
+                  "l2z29"
+                ],
+                "path": "api-0/release-0/trigger-0",
+                "source": {
+                  "column": 66,
+                  "file": "src/app.py",
+                  "line": 444
+                }
+              },
+              "paths": [
+                "docs/**",
+                "src/**"
+              ]
             },
             {
-              "kind": "call",
-              "params": [
-                "dry-run"
-              ],
-              "secrets": [
-                "DEPLOY_KEY"
+              "kind": "tag",
+              "meta": {
+                "labels": [
+                  "credential",
+                  "eu3dqsfg",
+                  "pii"
+                ],
+                "path": "api-0/release-0/trigger-1"
+              },
+              "patterns": [
+                "v*"
               ]
             }
           ]
         }
       ],
       "secrets": [
+        {
+          "meta": {
+            "labels": [
+              "internal",
+              "pii"
+            ],
+            "path": "api-0/secrets/API_TOKEN"
+          },
+          "name": "API_TOKEN"
+        },
         {
           "name": "DEPLOY_KEY"
         }

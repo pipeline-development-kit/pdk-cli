@@ -314,7 +314,6 @@ sigterm_during_swap_restores_previous_vendor_spec_and_exits_143() {
 # it). The new tree is in place, so the script must still exit 0 and only warn.
 undeletable_old_tree_still_succeeds_with_a_warning() {
   setup
-  [ "$(id -u)" -ne 0 ] || fail "must not run as root: root can delete read-only directories"
   mkdir -p "$WORK/repo/vendor/spec/locked"
   printf 'x\n' > "$WORK/repo/vendor/spec/locked/FILE"
   chmod a-w "$WORK/repo/vendor/spec/locked"
@@ -343,5 +342,9 @@ run_case missing_vendor_spec_is_created
 run_case failed_swap_restores_previous_vendor_spec
 run_case sigint_during_swap_restores_previous_vendor_spec_and_exits_130
 run_case sigterm_during_swap_restores_previous_vendor_spec_and_exits_143
-run_case undeletable_old_tree_still_succeeds_with_a_warning
+if [ "$(id -u)" -eq 0 ]; then
+  skip_case undeletable_old_tree_still_succeeds_with_a_warning "running as root, which can delete read-only directories"
+else
+  run_case undeletable_old_tree_still_succeeds_with_a_warning
+fi
 finish

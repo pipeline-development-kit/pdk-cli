@@ -11,9 +11,11 @@
 #   tree is staged in vendor/.sync-spec.*, the old tree is renamed aside, the new one
 #   renamed in, and the old one restored if that rename fails or is interrupted. An
 #   interrupt after the second rename leaves the complete new tree.
-# - Exit 0 means vendor/spec/ holds the pinned release; any other exit means it was left
-#   as it was. SIGINT exits 130 and SIGTERM exits 143. Failing to delete the old tree
-#   after a successful swap is only a warning.
+# - Exit 0 means the pinned release is in vendor/spec/. Any other exit means vendor/spec/
+#   was left as it was, except an interrupt after the swap (the complete new tree is in
+#   place) or a failed restore (vendor/spec/ is missing; stderr names where the old tree
+#   is). SIGINT exits 130 and SIGTERM exits 143. Failing to delete the old tree after a
+#   successful swap is only a warning.
 #
 # Portable POSIX sh: needs curl (only when downloading), sha256sum or shasum, tar, gzip.
 set -eu

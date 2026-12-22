@@ -2,6 +2,7 @@
 
 TESTS_FAILED=0
 TESTS_RUN=0
+TESTS_SKIPPED=0
 
 # Absolute path of the repository root.
 REPO_ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
@@ -26,8 +27,14 @@ run_case() {
   fi
 }
 
+# skip_case NAME REASON: records NAME as skipped without running it. Not a failure.
+skip_case() {
+  TESTS_SKIPPED=$((TESTS_SKIPPED + 1))
+  printf 'skip   %s (%s)\n' "$1" "$2"
+}
+
 finish() {
-  printf '%s: %d run, %d failed\n' "$(basename -- "$0")" "$TESTS_RUN" "$TESTS_FAILED"
+  printf '%s: %d run, %d failed, %d skipped\n' "$(basename -- "$0")" "$TESTS_RUN" "$TESTS_FAILED" "$TESTS_SKIPPED"
   [ "$TESTS_FAILED" -eq 0 ]
 }
 

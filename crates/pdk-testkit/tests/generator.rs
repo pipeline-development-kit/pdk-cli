@@ -536,115 +536,240 @@ fn different_seeds_give_different_documents() {
     assert_eq!(docs.len(), 16);
 }
 
-#[test]
-fn generator_covers_every_kind_and_optional_field() {
-    let mut kinds = BTreeSet::new();
-    let mut keys = BTreeSet::new();
-    let mut job_counts = BTreeSet::new();
-    let mut edge_cases = BTreeSet::new();
-    for seed in 0..64 {
-        let doc = ir_gen::generate(seed);
-        for st in arr(&doc, "stacks") {
-            if st.get("meta").is_some() {
-                edge_cases.insert("stack meta");
-            }
+/// What the sampled documents contain, by location: kinds per union (trigger, step,
+/// Value, AttrValue, sink) and fields per parent node.
+#[derive(Default)]
+struct Seen {
+    kinds: BTreeSet<(&'static str, String)>,
+    fields: BTreeSet<(String, String)>,
+    job_counts: BTreeSet<usize>,
+    runners: BTreeSet<String>,
+    empty: BTreeSet<&'static str>,
+}
+
+impl Seen {
+    fn node(&mut self, parent: &str, v: &Value) {
+        for key in v.as_object().expect("a node is an object").keys() {
+            self.fields.insert((parent.to_string(), key.clone()));
         }
-        for (_, p) in pipelines(&doc) {
-            if arr(p, "triggers").iter().any(|t| t.get("meta").is_some()) {
-                edge_cases.insert("trigger meta");
-            }
-            if arr(p, "jobs")
-                .iter()
-                .any(|j| s(j, "runner").contains(['.', '_']))
-            {
-                edge_cases.insert("runner with . or _");
-            }
-        }
-        let mut all = Vec::new();
-        objects(&doc, "", &mut all);
-        for (_, m) in all {
-            keys.extend(m.keys().cloned());
-            for (key, case) in [("items", "empty list attr"), ("entries", "empty map attr")] {
-                if m.get(key)
-                    .and_then(Value::as_array)
-                    .is_some_and(Vec::is_empty)
-                {
-                    edge_cases.insert(case);
+    }
+
+    fn kinded(&mut self, union: &'static str, v: &Value) -> String {
+        let kind = s(v, "kind").to_string();
+        self.kinds.insert((union, kind.clone()));
+        self.node(&format!("{union}:{kind}"), v);
+        kind
+    }
+
+    fn assembly(&mut self, doc: &Value) {
+        self.node("assembly", doc);
+        for st in arr(doc, "stacks") {
+            self.node("stack", st);
+            for (field, parent) in [("secrets", "secret"), ("params", "param")] {
+                for decl in arr(st, field) {
+                    self.node(parent, decl);
+                    self.meta(&decl["meta"]);
                 }
             }
-            if let Some(k) = m.get("kind").and_then(Value::as_str) {
-                kinds.insert(k.to_string());
+            self.meta(&st["meta"]);
+            for p in arr(st, "pipelines") {
+                self.pipeline(p);
             }
         }
-        for (_, p) in pipelines(&doc) {
-            job_counts.insert(arr(p, "jobs").len());
+    }
+
+    fn pipeline(&mut self, p: &Value) {
+        self.node("pipeline", p);
+        if let Some(c) = p.get("concurrency") {
+            self.node("concurrency", c);
+            self.value(&c["group"]);
+        }
+        self.meta(&p["meta"]);
+        for t in arr(p, "triggers") {
+            self.node("trigger", t);
+            self.kinded("trigger", t);
+            self.attrs(t);
+            self.meta(&t["meta"]);
+        }
+        let jobs = arr(p, "jobs");
+        self.job_counts.insert(jobs.len());
+        for j in jobs {
+            self.job(j);
         }
     }
-    for kind in VALUE_KINDS
-        .iter()
-        .chain(&TRIGGER_KINDS)
-        .chain(&STEP_KINDS)
-        .chain(&ATTR_KINDS)
-        .chain(&SINK_KINDS)
-    {
-        assert!(kinds.contains(*kind), "kind {kind} never generated");
+
+    fn job(&mut self, j: &Value) {
+        self.node("job", j);
+        self.runners.insert(s(j, "runner").to_string());
+        for e in arr(j, "env") {
+            self.value(&e["value"]);
+        }
+        if let Some(env) = j.get("environment") {
+            self.value(&env["name"]);
+        }
+        if let Some(c) = j.get("condition") {
+            self.value(c);
+        }
+        self.meta(&j["meta"]);
+        for st in arr(j, "steps") {
+            self.node("step", st);
+            self.kinded("step", st);
+            if let Some(c) = st.get("command") {
+                self.value(c);
+            }
+            for e in arr(st, "env").iter().chain(arr(st, "inputs")) {
+                self.value(&e["value"]);
+            }
+            if let Some(c) = st.get("condition") {
+                self.value(c);
+            }
+            self.attrs(st);
+            self.meta(&st["meta"]);
+        }
     }
-    for key in [
-        "pdkVersion",
-        "dialects",
-        "secrets",
-        "params",
-        "name",
-        "concurrency",
-        "cancelInProgress",
-        "needs",
-        "env",
-        "outputs",
-        "timeoutMinutes",
-        "retry",
-        "matrix",
-        "approval",
-        "environment",
-        "condition",
-        "meta",
-        "source",
-        "labels",
-        "sinks",
-        "overrides",
-        "inputs",
-        "attrs",
-        "network",
-        "step",
-        "branches",
-        "paths",
-        "patterns",
-        "cron",
+
+    fn attrs(&mut self, node: &Value) {
+        for a in arr(node, "attrs") {
+            self.attr(&a["value"]);
+        }
+    }
+
+    fn attr(&mut self, a: &Value) {
+        match self.kinded("attr", a).as_str() {
+            "list" => {
+                if arr(a, "items").is_empty() {
+                    self.empty.insert("list items");
+                }
+                arr(a, "items").iter().for_each(|i| self.attr(i));
+            }
+            "map" => {
+                if arr(a, "entries").is_empty() {
+                    self.empty.insert("map entries");
+                }
+                arr(a, "entries")
+                    .iter()
+                    .for_each(|e| self.attr(&e["value"]));
+            }
+            "value" => self.value(&a["value"]),
+            _ => {}
+        }
+    }
+
+    fn value(&mut self, v: &Value) {
+        if self.kinded("value", v) == "concat" {
+            arr(v, "parts").iter().for_each(|p| self.value(p));
+        }
+    }
+
+    fn meta(&mut self, m: &Value) {
+        if m.is_null() {
+            return;
+        }
+        self.node("meta", m);
+        for sink in arr(m, "sinks") {
+            self.kinded("sink", sink);
+        }
+        for o in arr(m, "overrides") {
+            self.attr(&o["value"]);
+        }
+    }
+}
+
+#[test]
+fn generator_covers_every_kind_by_location_and_optional_field_by_parent() {
+    let mut seen = Seen::default();
+    for seed in 0..64 {
+        seen.assembly(&ir_gen::generate(seed));
+    }
+    for (union, kinds) in [
+        ("trigger", &TRIGGER_KINDS[..]),
+        ("step", &STEP_KINDS[..]),
+        ("value", &VALUE_KINDS[..]),
+        ("attr", &ATTR_KINDS[..]),
+        ("sink", &SINK_KINDS[..]),
     ] {
-        assert!(keys.contains(key), "field {key} never generated");
+        for kind in kinds {
+            assert!(
+                seen.kinds.contains(&(union, kind.to_string())),
+                "{union} kind {kind} never generated"
+            );
+        }
+    }
+    let optional = [
+        ("assembly", "pdkVersion"),
+        ("assembly", "dialects"),
+        ("stack", "secrets"),
+        ("stack", "params"),
+        ("stack", "meta"),
+        ("secret", "meta"),
+        ("param", "meta"),
+        ("pipeline", "name"),
+        ("pipeline", "concurrency"),
+        ("pipeline", "meta"),
+        ("concurrency", "cancelInProgress"),
+        ("trigger", "meta"),
+        ("trigger:push", "branches"),
+        ("trigger:push", "paths"),
+        ("trigger:pullRequest", "branches"),
+        ("trigger:pullRequest", "paths"),
+        ("trigger:manual", "params"),
+        ("trigger:call", "params"),
+        ("trigger:call", "secrets"),
+        ("trigger:dialect", "attrs"),
+        ("job", "needs"),
+        ("job", "env"),
+        ("job", "outputs"),
+        ("job", "timeoutMinutes"),
+        ("job", "retry"),
+        ("job", "matrix"),
+        ("job", "approval"),
+        ("job", "environment"),
+        ("job", "condition"),
+        ("job", "meta"),
+        ("step", "env"),
+        ("step", "outputs"),
+        ("step", "condition"),
+        ("step", "meta"),
+        ("step:run", "network"),
+        ("step:use", "inputs"),
+        ("step:dialect", "attrs"),
+        ("meta", "source"),
+        ("meta", "labels"),
+        ("meta", "sinks"),
+        ("meta", "overrides"),
+        // An output Value naming an earlier step in its own job (the WP-03 rule), so
+        // that rule is not checked vacuously.
+        ("value:output", "step"),
+    ];
+    for (parent, field) in optional {
+        assert!(
+            seen.fields
+                .contains(&(parent.to_string(), field.to_string())),
+            "{parent}.{field} never generated"
+        );
     }
     assert_eq!(
-        edge_cases,
-        BTreeSet::from([
-            "empty list attr",
-            "empty map attr",
-            "runner with . or _",
-            "stack meta",
-            "trigger meta"
-        ])
+        seen.empty,
+        BTreeSet::from(["list items", "map entries"]),
+        "required arrays that may be empty"
     );
     assert!(
-        job_counts.contains(&1),
-        "no single-job pipeline: {job_counts:?}"
+        seen.runners.iter().any(|r| r.contains(['.', '_'])),
+        "no runner with . or _: {:?}",
+        seen.runners
     );
     assert!(
-        job_counts.iter().any(|&n| n > 30),
-        "no large pipeline: {job_counts:?}"
+        seen.job_counts.contains(&1),
+        "no single-job pipeline: {:?}",
+        seen.job_counts
+    );
+    assert!(
+        seen.job_counts.iter().any(|&n| n > 30),
+        "no large pipeline: {:?}",
+        seen.job_counts
     );
 }
 
-/// Pins the generator's output. Seed 0 gives a document small enough to review
-/// (four jobs, with an output reference, concurrency and an environment). Any change to
-/// the generator's choices changes it.
 #[test]
 fn generated_ir_for_fixed_seed_snapshot() {
     let doc = ir_gen::generate(0);

@@ -186,19 +186,27 @@ fn case_missing_expected_output_for_target_fails() {
     assert_eq!(failure_of(&report, "missing-expected"), &None);
 }
 
-#[test]
-fn case_without_readme_or_ir_is_reported_as_malformed() {
-    let err = conformance::discover(&fixtures("malformed")).expect_err("malformed cases fail");
-    match &err {
-        DiscoveryError::Malformed(cases) => assert_eq!(
-            cases,
-            &[
-                ("no-ir".to_string(), vec!["ir.json"]),
-                ("no-readme".to_string(), vec!["README.md"]),
-            ]
-        ),
+/// The problems reported for each malformed case, as `(case, problems)`.
+fn malformed(root: &Path) -> Vec<(String, Vec<String>)> {
+    match conformance::discover(root) {
+        Err(DiscoveryError::Malformed(cases)) => cases,
         other => panic!("expected Malformed, got {other:?}"),
     }
+}
+
+#[test]
+fn case_without_readme_or_ir_is_reported_as_malformed() {
+    let cases = malformed(&fixtures("malformed"));
+    let find = |name: &str| {
+        cases
+            .iter()
+            .find(|(case, _)| case == name)
+            .map(|(_, problems)| problems.clone())
+            .unwrap_or_default()
+    };
+    assert_eq!(find("no-ir"), ["missing ir.json"]);
+    assert_eq!(find("no-readme"), ["missing README.md"]);
+    let err = conformance::discover(&fixtures("malformed")).unwrap_err();
     let message = err.to_string();
     assert!(message.contains("no-ir: missing ir.json"), "{message}");
     assert!(
@@ -206,6 +214,126 @@ fn case_without_readme_or_ir_is_reported_as_malformed() {
         "{message}"
     );
     assert!(conformance::run(&fixtures("malformed"), "echo", echo).is_err());
+}
+
+/// Decision 8 of the WP-02 review: broken inputs are malformed cases, reported at
+/// discovery for every target, not failures of one target's run.
+#[test]
+fn invalid_json_and_ambiguous_expected_output_are_reported_as_malformed() {
+    let cases = malformed(&fixtures("malformed"));
+    let names: Vec<&str> = cases.iter().map(|(c, _)| c.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "bad-error-json",
+            "bad-ir-json",
+            "error-with-files",
+            "no-ir",
+            "no-readme"
+        ],
+        "ok-case is well formed"
+    );
+    let problems = |name: &str| &cases.iter().find(|(c, _)| c == name).unwrap().1;
+    assert_eq!(problems("bad-ir-json").len(), 1);
+    assert!(
+        problems("bad-ir-json")[0].starts_with("ir.json is not valid JSON: "),
+        "{:?}",
+        problems("bad-ir-json")
+    );
+    assert_eq!(problems("bad-error-json").len(), 1);
+    assert!(
+        problems("bad-error-json")[0].starts_with("expected/echo/ERROR.json is not valid JSON: "),
+        "{:?}",
+        problems("bad-error-json")
+    );
+    assert_eq!(
+        problems("error-with-files"),
+        &["expected/echo/ holds ERROR.json alongside other files"]
+    );
+}
+
+#[test]
+fn unreadable_error_json_is_reported_as_malformed() {
+    let root = tempfile::tempdir().unwrap();
+    let case = root.path().join("case");
+    std::fs::create_dir_all(case.join("expected/echo/ERROR.json")).unwrap();
+    std::fs::write(case.join("ir.json"), "{}").unwrap();
+    std::fs::write(case.join("README.md"), "ERROR.json is a directory.\n").unwrap();
+    let cases = malformed(root.path());
+    assert_eq!(cases.len(), 1);
+    assert_eq!(cases[0].0, "case");
+    assert!(
+        cases[0].1[0].starts_with("expected/echo/ERROR.json cannot be read: "),
+        "{:?}",
+        cases[0].1
+    );
+}
+
+#[test]
+fn hidden_directories_are_not_cases() {
+    let root = tempfile::tempdir().unwrap();
+    let case = root.path().join("visible");
+    std::fs::create_dir_all(&case).unwrap();
+    std::fs::write(case.join("ir.json"), "{}").unwrap();
+    std::fs::write(case.join("README.md"), "A case.\n").unwrap();
+    // Not a case, and would be malformed if it were one.
+    std::fs::create_dir_all(root.path().join(".hidden")).unwrap();
+    std::fs::write(root.path().join(".hidden/notes.txt"), "x").unwrap();
+    let cases = conformance::discover(root.path()).expect("discovery succeeds");
+    assert_eq!(names(&cases), ["visible"]);
+}
+
+/// A target that alternates between writing files and failing.
+fn flaky_files_or_error() -> impl FnMut(&Case) -> Outcome {
+    let mut calls = 0u32;
+    move |case| {
+        calls += 1;
+        if calls % 2 == 1 {
+            echo(case)
+        } else {
+            Outcome::Error(json!({"code": "E-FLAKY"}))
+        }
+    }
+}
+
+#[test]
+fn runner_fails_a_case_that_alternates_between_files_and_an_error() {
+    let report = conformance::run(&fixtures("sample"), "echo", flaky_files_or_error())
+        .expect("discovery succeeds");
+    match failure_of(&report, "basic-echo") {
+        Some(Failure::Nondeterministic(detail)) => assert_eq!(
+            detail,
+            "one run produced files and the other failed with {\"code\":\"E-FLAKY\"}"
+        ),
+        other => panic!("expected a nondeterminism failure, got {other:?}"),
+    }
+    // Every case sees one Files run and one Error run.
+    assert!(matches!(
+        failure_of(&report, "second-case"),
+        Some(Failure::Nondeterministic(_))
+    ));
+}
+
+#[test]
+fn nondeterministic_report_table_snapshot() {
+    let calls = Cell::new(0u32);
+    let report = conformance::run(&fixtures("sample"), "echo", |case| {
+        calls.set(calls.get() + 1);
+        match (case.name.as_str(), echo(case)) {
+            // Files that differ between runs.
+            ("basic-echo", Outcome::Files(mut files)) => {
+                files.insert("run.txt", calls.get().to_string());
+                Outcome::Files(files)
+            }
+            // Errors that differ between runs.
+            ("expected-error", _) => Outcome::Error(json!({"attempt": calls.get()})),
+            // Files on one run and an error on the other.
+            (_, _) if calls.get().is_multiple_of(2) => Outcome::Error(json!({"code": "E-FLAKY"})),
+            (_, outcome) => outcome,
+        }
+    })
+    .expect("discovery succeeds");
+    insta::assert_snapshot!(report.table());
 }
 
 #[test]

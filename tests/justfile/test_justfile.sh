@@ -36,6 +36,26 @@ ci_runs_lint_then_test_all_then_coverage() {
   [ -z "$body" ] || fail "ci has its own commands, expected only dependencies: $body"
 }
 
+# body RECIPE: prints the recipe's command lines, without its doc comment and header.
+body() {
+  J --show "$1" | grep -v '^#' | sed 1d
+}
+
+# The recipes in ci's closure are pinned line for line, so a suffix such as
+# `|| true` or a deleted line fails here. crates/pdk-testkit/tests/justfile_contract.rs
+# checks the same from the cargo side.
+gated_recipe_bodies_are_exact() {
+  [ "$(body test)" = "$(printf '    cargo nextest run --workspace --all-targets\n    sh tests/run.sh')" ] \
+    || fail "test body: $(body test)"
+  [ "$(body lint)" = "$(printf '    cargo fmt --all --check\n    cargo clippy --workspace --all-targets --locked -- -D warnings')" ] \
+    || fail "lint body: $(body lint)"
+  [ "$(body coverage)" = '    cargo llvm-cov nextest --workspace --all-targets --fail-under-lines 85' ] \
+    || fail "coverage body: $(body coverage)"
+  for r in ci test-all; do
+    [ -z "$(body "$r")" ] || fail "$r has commands: $(body "$r")"
+  done
+}
+
 ci_never_runs_bootstrap() {
   if closure ci | grep -qx bootstrap; then fail "ci depends on bootstrap"; fi
   if J --show ci | grep -q bootstrap; then fail "ci mentions bootstrap"; fi
@@ -81,6 +101,7 @@ sync_spec_recipe_calls_the_script() {
 }
 
 run_case standard_recipes_exist
+run_case gated_recipe_bodies_are_exact
 run_case ci_runs_lint_then_test_all_then_coverage
 run_case ci_never_runs_bootstrap
 run_case lint_denies_warnings_and_checks_formatting

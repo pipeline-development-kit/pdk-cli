@@ -48,8 +48,9 @@ pub enum DiscoveryError {
     NoRoot(PathBuf),
     /// The root holds no case directories.
     Empty(PathBuf),
-    /// Case directories without `ir.json` or `README.md`, with what each lacks.
-    Malformed(Vec<(String, Vec<&'static str>)>),
+    /// Malformed case directories, each with its problems (for example
+    /// `missing ir.json`).
+    Malformed(Vec<(String, Vec<String>)>),
     /// Reading the root failed.
     Io(PathBuf, std::io::Error),
 }
@@ -64,7 +65,7 @@ impl fmt::Display for DiscoveryError {
             Self::Malformed(cases) => {
                 write!(f, "malformed conformance cases:")?;
                 for (case, missing) in cases {
-                    write!(f, "\n  {case}: missing {}", missing.join(" and "))?;
+                    write!(f, "\n  {case}: {}", missing.join("; "))?;
                 }
                 Ok(())
             }
@@ -100,12 +101,13 @@ pub fn discover(root: &Path) -> Result<Vec<Case>, DiscoveryError> {
     if dirs.is_empty() {
         return Err(DiscoveryError::Empty(root.to_path_buf()));
     }
-    let malformed: Vec<(String, Vec<&'static str>)> = dirs
+    let malformed: Vec<(String, Vec<String>)> = dirs
         .iter()
         .filter_map(|(name, dir)| {
-            let missing: Vec<&'static str> = ["ir.json", "README.md"]
+            let missing: Vec<String> = ["ir.json", "README.md"]
                 .into_iter()
                 .filter(|f| !dir.join(f).is_file())
+                .map(|f| format!("missing {f}"))
                 .collect();
             (!missing.is_empty()).then(|| (name.clone(), missing))
         })

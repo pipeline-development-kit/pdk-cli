@@ -1,0 +1,18 @@
+---
+source: crates/pdk-testkit/tests/conformance.rs
+expression: report.table()
+---
+conformance target echo: 3 cases, 0 passed, 3 failed
+FAIL  basic-echo
+FAIL  expected-error
+FAIL  second-case
+
+basic-echo: two runs on the same input differ
+  changed: run.txt: first difference at byte 0 (line 1): expected 0x31, actual 0x32; sizes 1 and 1 bytes
+
+expected-error: two runs on the same input differ
+  first run failed with {"attempt":3}
+  second run failed with {"attempt":4}
+
+second-case: two runs on the same input differ
+  one run produced files and the other failed with {"code":"E-FLAKY"}
